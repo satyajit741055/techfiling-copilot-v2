@@ -1,0 +1,1 @@
+{"date": "2026-12-10", "step": "0.2", "metric": "download_coverage", "expected_cells": 15, "found_cells": 15, "missing": [], "extra": [], "duplicates": 0, "all_files_on_disk": true, "content_hash_match_old_repo": 15}

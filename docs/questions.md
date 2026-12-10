@@ -68,3 +68,31 @@ Answer:
   Test: *Given no `SEC_USER_AGENT` in env and `.env` disabled, when I create `Settings(_env_file=None)`,
   then `pydantic.ValidationError` is raised.* Add a happy-path test too: set the var with
   `monkeypatch.setenv` and check the defaults (`qdrant_url`, `data_dir`).
+
+### Step 0.2 – Download
+
+- **Q9 Fiscal year:** use `reportDate` (period end), not `filingDate`. Counterexample: TSLA FY2024 ends
+  2024-12-31 but is filed 2025-01-29, so `filingDate` would label it FY2025. AAPL (Sep) and MSFT (Jun)
+  happen to file in the same calendar year, which hides the bug. Caveat: 52/53-week years ending in early
+  January would break the `reportDate[:4]` rule too (not an issue for these 3 companies).
+- **Q10 Running twice:** make it **idempotent**: skip files already on disk, record `skipped` in the
+  manifest, and add a `--force` flag to re-download. Re-downloading every time wastes SEC requests, and if
+  the HTML ever changes, the golden labels (parser `element_orders`) silently break. Store a sha256 per
+  file to detect that. Write to a temp file and rename, so a crash never leaves a half file that
+  "skip if exists" would trust.
+- **Q11 10-K/A:** exclude, match `form == "10-K"` exactly. Amendments are often partial (e.g. only
+  Part III) and would give a second file for the same (ticker, FY), overwriting or duplicating the original.
+- **Why `find_10k_filings` reads older pages:** the submissions JSON only has the ~1000 most recent filings
+  in `filings.recent`; older ones are split into extra files listed in `filings.files`. Big companies file a
+  lot (insider-trade Form 4s etc.), so 1000 filings can be only a few years. Real numbers (Dec 2026): MSFT's
+  `recent` goes back only to 2020-10-19, so FY2021 is just inside and **FY2020 would need an older page**.
+  The loop reads `recent`, stops as soon as every wanted year is found, and only then fetches older pages:
+  correct for any year range, no wasted requests.
+- **Why `write_atomic` (write `.part`, then rename):** writing a 1.5 MB file is not instant. If the process
+  dies mid-write (Ctrl+C, crash), a truncated file stays on disk under the final name. The next run sees
+  "file exists", skips it, and 0.3 parses half a 10-K (Item 8 silently missing). Rename (`Path.replace`) is
+  atomic on the same disk: the final name either points to a complete file or does not exist. Same pattern
+  editors, pip and databases use.
+- **SEC CDN script:** every response ends with a bot-protection `<script src="/random-path">`, so raw bytes
+  differ on every download. `content_sha256` hashes the content with that tag removed; the raw file is kept as-is.
+  All 15 files match the old repo after removing it, so the old golden labels still line up.

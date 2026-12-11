@@ -226,3 +226,6 @@ __marimo__/
 # Project data and logs
 data/
 logs/
+
+# Agent instructions (local only)
+AGENTS.md

@@ -25,7 +25,11 @@ RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
 
 def git_state() -> dict:
-    """Commit the numbers belong to, and whether uncommitted changes were present."""
+    """Commit the numbers belong to, and whether uncommitted changes were present.
+
+    eval/results/ is excluded from the dirty check: the record being (re)written there is not
+    code, and counting it would make every first run of a step look dirty.
+    """
 
     def git(*args: str) -> str:
         return subprocess.run(
@@ -34,7 +38,9 @@ def git_state() -> dict:
 
     return {
         "git_commit": git("rev-parse", "--short", "HEAD"),
-        "git_dirty": bool(git("status", "--porcelain")),
+        "git_dirty": bool(
+            git("status", "--porcelain", "--", ":(exclude,glob)**/eval/results/**")
+        ),
     }
 
 

@@ -8,7 +8,63 @@ After review, a question moves to **Answered** with a one-line takeaway.
 
 ## Open
 
-_Nothing open right now._
+### Step 0.3 - Wrap-up quiz (answer in 1-3 lines each)
+
+#### Q19. Catching hierarchy bugs automatically
+The hanging-indent bug passed every automatic check. Propose one automatic check that would have caught
+it, and say what that check would get wrong.
+
+Answer:
+
+#### Q20. Element order as a golden label
+Golden labels point at `element_orders` (position in `elements.jsonl`). Give one parser change that
+would silently break them, and a more robust way to anchor a label to its evidence.
+
+Answer:
+
+#### Q21. period_end vs report_date
+`check_coverage` now checks the parsed `period_end` (from the filing's `dei:` tags) against the manifest's
+`report_date` (from the SEC API). What kind of bug does this catch, and why does it matter for this project?
+
+Answer:
+
+#### Q22 (interview). "How did you make sure your document parser didn't lose or corrupt data?"
+Answer like you would in an interview: 4-5 sentences. Mention at least one limit of your checks.
+
+Answer:
+
+### Step 1.1 - Chunk + index
+
+#### Q25. The Chunk model
+Sketch the Pydantic model for one chunk (fields + types). Which fields go into the Qdrant payload, and which
+need a payload index for filtering?
+Hint: design for each consumer. Retrieval filters (which filters will the API/agent use?); retrieval eval
+(golden labels point at `element_orders`: how do you know a chunk contains a labelled element?); citations
+(what does the answer show, what lets the validator check a quote?); re-indexing (what makes `chunk_id` the
+same on every run, so points are updated, not duplicated?); 1.1 eval (token-size distribution).
+Docs: https://qdrant.tech/documentation/concepts/indexing/#payload-index
+
+Answer:
+
+#### Q28. Chunking rules and token budget
+Write the rules as a short list: (a) when a chunk ends (section change? heading? budget?), (b) what happens
+to headings (own chunk, or context for the text after them?), (c) a paragraph longer than the budget,
+(d) tiny chunks, (e) overlap: yes or no, and why. Then give the token budgets for text and for tables, and
+justify them with BGE's 512-token limit and the reranker (query + chunk must fit together).
+Data (chars, all 15 filings): paragraph p50 307 / p95 1,210 / max 3,647; table markdown p50 544 /
+p95 2,618 / max 6,685; 2,810 headings (p50 26 chars).
+
+Answer:
+
+#### Q29. Where does BM25 live?
+(A) Qdrant sparse vectors: BM25 term weights from a tokenizer on the client, IDF applied by Qdrant
+(`modifier: idf`), dense + sparse fused in one Query API call (`prefetch` + RRF). (B) A separate in-memory
+BM25 library, fused with the dense results in Python. Pick one and justify it: think about filters
+(ticker/year must apply to both sides), persistence and deployment, tuning (weighted fusion), and one system
+vs two.
+Docs: https://qdrant.tech/documentation/concepts/hybrid-queries/
+
+Answer:
 
 ---
 
@@ -113,7 +169,7 @@ can rotate them without a code change."
   editors, pip and databases use.
 - **SEC CDN script:** every response ends with a bot-protection `<script src="/random-path">`, so raw bytes
   differ on every download. `content_sha256` hashes the content with that tag removed; the raw file is kept as-is.
-  All 15 files match the old repo after removing it, so the old golden labels still line up.
+  With that tag removed, the content hash is stable across downloads, so golden labels keep lining up.
 
 ### Step 0.3 – Parse
 
@@ -210,3 +266,52 @@ broad rule drops is invisible to the score: words stays at 100% while real conte
 real short line repeated 5+ times). That's why the report also shows `coverage_all_visible` and the
 excluded counts, and why the parser keeps "(In millions)" lines and bold Item headings even when they
 repeat. A 100% score means "100% of what we decided counts", so the exclusion rules need their own spot checks.
+
+### Step 1.1 - Chunk + index
+
+#### Q23. Characters or tokens?
+
+Answer: **Tokens**: embedding models read tokens, and BGE truncates at 512 tokens **silently**
+(sentence-transformers drops the tail, no error). Keep the chunker model-agnostic and guard at the
+embedding stage: read the model's real limit (`min(max_seq_length, tokenizer max)`) and **fail loudly**
+on overflow (e.g. at 94% of the limit). Why characters are a weak proxy here:
+prose is ~4 chars/token, but table markdown (digits, `|`, `,`) packs many more tokens per character,
+which is why tables need a lower limit (e.g. 900 vs 1200). Also plan for the **reranker** (1.2): a
+cross-encoder reads query + chunk together within ~512 tokens, so chunks must leave room for the query.
+Production choice: size in tokens with the embedding model's tokenizer (name from config, so it stays
+swappable) **plus** the guard.
+
+#### Q24. Big tables
+
+Answer: Keep a table whole if it fits. Otherwise split **by rows**, never mid-row, and repeat in every
+piece: (1) **column headers** (periods), (2) **title + units** ("Balance sheets (In millions)"; without
+units, 152,987 is ambiguous, a classic hallucinated-number cause), (3) the **row path** already in the
+label (`Current assets > Total current assets`), (4) **filing context in the text** ("AAPL 10-K FY2024,
+Item 8"), because the embedding sees only the text, not the payload. Prefer splitting between groups
+(heading + its rows + total), not inside one.
+
+### Step 0.4 - Golden set
+
+#### Q26. Explain the old golden record, then design the model
+
+Answer: `scope_type` tells the retriever **where it may search** (and picks the scoring): `single_doc`
+= the app's normal mode, search only `doc_id`; `open_corpus` = all 15 filings, it must find company + year
+itself; multi-filing types are scoped by `filters` (single value / list / `{gte, lte}` range) and/or
+`group_by` + `groups` (one search per group; a grouped query is a hit only if **every** group gets a hit).
+`relevant[]`: one item = **one fact in one filing**; `value` = every element in that filing stating it
+(all copies), credited at most once; `relevance` 3/2/1 feeds nDCG; `evidence` is a verbatim quote that
+lets a checker prove the label still points at the right element. Negatives have `relevant: []`, so
+retrieval **counts but doesn't score** them; they test refusal (1.3) and routing (Phase 2). Model:
+`Literal` for scope_type/category/difficulty/group_by/relevance, strict ints for years, `extra="forbid"`,
+plus cross-field rules (scope vs evidence, groups covered by grade 3). See `backend/eval/scripts/golden.py`.
+
+#### Q27. Comparative-year labels
+
+Answer: Retrieval does search multi-year data, but labels say **which** copy gets credit. It matters for
+scopes that span filings: `open_corpus`, `cross_year`, `cross_company_year`. The golden set avoids the conflict by
+design: year Y is labelled only from the FY-Y filing's own column; open_corpus answers must be unique to
+one filing; range/list questions use facts no single filing covers. Grouped queries are safe anyway
+(another filing's comparative lands in the wrong group). Remaining gaps: (1) a comparative copy from
+another filing gets no retrieval credit (rare by construction); (2) **no record tests the domain decision
+itself** ("FY2024 filing, ask about FY2022"), so add a few `single_doc` comparative-year records, and the
+1.3 validator must accept such answers.

@@ -26,3 +26,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.pytest.ini_options]
+# Eval scripts are not part of the package; this lets tests import them (e.g. `from golden import ...`).
+pythonpath = ["eval/scripts"]

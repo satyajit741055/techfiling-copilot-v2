@@ -96,10 +96,6 @@ def test_backoff_grows_with_jitter(attempt: int) -> None:
         (None, lambda v: v is None),
         ("12", lambda v: v == 12.0),
         ("not-a-date", lambda v: v is None),
-        (
-            format_datetime(datetime.now(UTC) + timedelta(seconds=30)),
-            lambda v: 25 < v <= 30,
-        ),
     ],
 )
 def test_retry_after_parsing(
@@ -107,3 +103,11 @@ def test_retry_after_parsing(
 ) -> None:
     headers = {"Retry-After": header} if header is not None else {}
     assert check(retry_after_seconds(httpx.Response(429, headers=headers)))
+
+
+def test_retry_after_http_date_is_seconds_from_now() -> None:
+    header = format_datetime(datetime.now(UTC) + timedelta(seconds=30))
+
+    seconds = retry_after_seconds(httpx.Response(429, headers={"Retry-After": header}))
+
+    assert seconds is not None and 25 < seconds <= 30

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from techfiling.core.config import get_settings
+from techfiling.core.files import write_atomic
 from techfiling.ingestion.models import (
     MANIFEST_FILE_NAME,
     FilingRecord,
@@ -98,12 +99,6 @@ def content_sha256(content: bytes) -> str:
 def archive_url(cik: str, filing: SubmissionFiling) -> str:
     accession_path = filing.accession_number.replace("-", "")
     return f"{SEC_ARCHIVES_URL}/{int(cik)}/{accession_path}/{filing.primary_document}"
-
-
-def write_atomic(path: Path, content: bytes) -> None:
-    tmp_path = path.with_name(path.name + ".part")
-    tmp_path.write_bytes(content)
-    tmp_path.replace(path)
 
 
 def download_filing(

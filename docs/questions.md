@@ -56,13 +56,24 @@ p95 2,618 / max 6,685; 2,810 headings (p50 26 chars).
 
 Answer:
 
-#### Q29. Where does BM25 live?
-(A) Qdrant sparse vectors: BM25 term weights from a tokenizer on the client, IDF applied by Qdrant
-(`modifier: idf`), dense + sparse fused in one Query API call (`prefetch` + RRF). (B) A separate in-memory
-BM25 library, fused with the dense results in Python. Pick one and justify it: think about filters
-(ticker/year must apply to both sides), persistence and deployment, tuning (weighted fusion), and one system
-vs two.
-Docs: https://qdrant.tech/documentation/concepts/hybrid-queries/
+#### Q30. Who owns the shared model instance?
+"Create once, share everywhere": should the factory cache what it returns (e.g. `lru_cache`), or should the
+caller (a script's `main()`, later the FastAPI lifespan) create it once and pass it on? Pick one and say
+what it means for tests and for the memory used by the model.
+
+Answer:
+
+#### Q31. Which factory parameters does a real caller need?
+`create_embedder` accepts `model_name`, `mode`, `device`, `cache_dir` and `settings`. Each override is a
+second source of truth next to `.env`. Name the caller (indexing script, eval, API, test) that needs each
+one, and drop the ones nobody needs.
+
+Answer:
+
+#### Q34. Integer or keyword index for `fiscal_year`?
+The payload indexes use `keyword` for `ticker`, `section` and `doc_id`, but `integer` for `fiscal_year`.
+Which kind of filter does a keyword index not support, and which question in this project needs it?
+Docs: https://qdrant.tech/documentation/concepts/indexing/#payload-index
 
 Answer:
 
@@ -289,6 +300,40 @@ units, 152,987 is ambiguous, a classic hallucinated-number cause), (3) the **row
 label (`Current assets > Total current assets`), (4) **filing context in the text** ("AAPL 10-K FY2024,
 Item 8"), because the embedding sees only the text, not the payload. Prefer splitting between groups
 (heading + its rows + total), not inside one.
+
+#### Q29. Where does BM25 live?
+
+Answer: **Qdrant sparse vectors, with `fastembed`'s `Qdrant/bm25`.** Qdrant over a separate library: one
+system, so the same `ticker`/`fiscal_year` filter applies to dense and sparse in one query; the sparse index
+is stored and shipped with the collection; fusion runs server-side (`prefetch` + RRF). `fastembed` over a
+hand-written BM25: English stemming (revenue = revenues) and stopword removal, maintained by Qdrant to
+match its `modifier: idf`. The client computes term weights; Qdrant applies IDF from collection stats.
+Verify on real text before trusting it: numbers ("191,973" likely splits into two tokens), "U.S." may
+become the stopword "us", tickers and "10-K". Open: which text BM25 sees (`text` or `embed_text` with the
+breadcrumb), and whether Qdrant's RRF supports weights in your version (else fuse in Python).
+
+#### Q32. Qdrant point IDs
+
+Answer: **`uuid5(PROJECT_NAMESPACE, chunk_id)`**, a name-based UUID: a SHA-1 hash of a fixed namespace UUID
+plus the `chunk_id`. The same chunk gets the same ID on every run and every machine, so (1) re-indexing
+updates points instead of duplicating them (idempotent upsert), and (2) any code can fetch a point straight
+from its `chunk_id` (neighbour chunks, citation checks) without a lookup table. A random `uuid4` gives new
+IDs each run: upserts add duplicates and `chunk_id` lookups stop working. Keep `chunk_id` in the payload,
+because the hash is one-way. Not Python's `hash()`: it is randomised per process for strings
+(`PYTHONHASHSEED`). Not a row number: it changes when the chunk order changes.
+
+#### Q33. When the collection already exists
+
+Answer: **One immutable collection per (chunk run, embedding model): stop with an error if it exists, and
+delete + rebuild only with an explicit `--recreate` flag.** Name it `techfiling_<chunk_run>_<model_dir_name>`;
+`techfiling_<chunk_run>` alone would let two models overwrite or mix incompatible vectors. Effect on chunks
+deleted since the last run: **recreate** removes them (clean, but the old index is gone and search is down
+while it rebuilds); **upsert** keeps them as orphans, so search can return chunks that no longer exist;
+**fail** touches nothing (safe default). Chunk runs are timestamped and never edited, so a new chunking
+always means a new collection and in-place upsert is never needed. Serving: the API reads the collection
+name from config. Production pattern: a Qdrant **alias** (`techfiling` -> current build); build and verify
+the new collection, switch the alias atomically, and roll back by switching it back. Cost: old collections
+pile up, so delete old builds (keep the last N).
 
 ### Step 0.4 - Golden set
 

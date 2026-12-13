@@ -1,6 +1,6 @@
 from bs4 import BeautifulSoup
 
-from techfiling.ingestion.parser.parser import parse_table
+from techfiling.ingestion.parser import parse_table
 
 META = {"company": "Test Co"}
 

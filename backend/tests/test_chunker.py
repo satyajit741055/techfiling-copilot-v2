@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from techfiling.ingestion.chunker.chunker import (
+from techfiling.ingestion.chunker import (
     chunk_doc_id,
     chunk_document,
     list_doc_ids,

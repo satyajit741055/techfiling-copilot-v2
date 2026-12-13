@@ -4,13 +4,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
+
 from golden import (
     DEFAULT_GOLDEN,
     GoldenLoadError,
     GoldenRecord,
     load_goldens,
 )
-from pydantic import ValidationError
 
 
 def item(doc_id: str, orders: list[int], relevance: int = 3) -> dict[str, Any]:

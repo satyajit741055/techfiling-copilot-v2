@@ -34,7 +34,6 @@ from pathlib import Path
 
 from golden import DEFAULT_GOLDEN, RelevantItem, load_goldens
 from record_parse_eval import RESULTS_DIR, git_state
-
 from techfiling.core.config import get_settings
 
 STEP = "0.4"

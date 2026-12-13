@@ -30,3 +30,18 @@ dev = [
 [tool.pytest.ini_options]
 # Eval scripts are not part of the package; this lets tests import them (e.g. `from golden import ...`).
 pythonpath = ["eval/scripts"]
+
+[tool.ruff]
+# Where first-party code lives, so imports are grouped right (techfiling + eval scripts like golden).
+src = ["src", "eval/scripts"]
+
+[tool.ruff.lint]
+# Pinned explicitly: without a list, ruff uses its own default set, which grows between versions.
+select = [
+    "E4", "E7", "E9",  # pycodestyle: real errors only (formatting is ruff format's job)
+    "F",               # pyflakes: undefined names, unused imports
+    "I",               # isort: import order
+    "B",               # bugbear: likely bugs (mutable defaults, loop closures, zip length)
+    "UP",              # pyupgrade: modern syntax for Python 3.13
+    "SIM",             # simplify: e.g. open() without a context manager
+]

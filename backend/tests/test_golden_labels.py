@@ -1,4 +1,5 @@
 import pytest
+
 from check_golden_labels import Filing, check_item, contains, element_words, words
 from golden import RelevantItem
 

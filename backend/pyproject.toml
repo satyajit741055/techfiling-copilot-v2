@@ -11,7 +11,9 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "httpx>=0.29.0",
     "lxml>=6.2.1",
+    "numpy>=2.5.5",
     "pydantic-settings>=2.16.4",
+    "sentence-transformers>=6.3.0",
 ]
 
 [project.scripts]

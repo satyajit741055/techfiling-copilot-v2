@@ -77,6 +77,7 @@ def index_run(
         base_name: Collection name prefix; also the alias name the API queries.
         recreate: Delete and rebuild the collection if it already exists.
         set_alias: After verification, point the ``base_name`` alias at the new collection.
+            Done anyway when ``recreate`` rebuilds the collection the alias serves.
         batch_size: Points per upsert request.
 
     Raises:
@@ -99,6 +100,15 @@ def index_run(
     chunks = match_chunks(load_chunks(chunks_dir), chunk_ids)
 
     name = store.collection_name(base_name, manifest["chunk_run"], model_name)
+    # Deleting a collection also deletes its aliases, so --recreate on the served
+    # collection must point the alias back once the rebuild is verified.
+    served = store.alias_target(client, base_name) == name
+    if served and recreate:
+        logger.warning(
+            "%s is served by alias %s: searches fail until the rebuild is verified",
+            name,
+            base_name,
+        )
     store.create_collection(
         client,
         name,
@@ -114,7 +124,7 @@ def index_run(
         summary["points"],
         summary["documents"],
     )
-    if set_alias:
+    if set_alias or served:
         store.switch_alias(client, base_name, name)
     return name
 

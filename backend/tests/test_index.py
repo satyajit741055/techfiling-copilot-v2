@@ -102,3 +102,28 @@ def test_index_run_rejects_dimension_mismatch(
 
     with pytest.raises(ValueError, match="manifest says 768"):
         index_run(chunks_dir, client=client, model_name=MODEL, base_name="techfiling")
+
+
+def test_recreate_of_served_collection_restores_alias(
+    tmp_path: Path, client: QdrantClient
+) -> None:
+    chunks_dir = tmp_path / "run1"
+    write_run(chunks_dir, [c["chunk_id"] for c in CHUNKS])
+    name = index_run(
+        chunks_dir,
+        client=client,
+        model_name=MODEL,
+        base_name="techfiling",
+        set_alias=True,
+    )
+
+    index_run(
+        chunks_dir,
+        client=client,
+        model_name=MODEL,
+        base_name="techfiling",
+        recreate=True,
+    )
+
+    aliases = {a.alias_name: a.collection_name for a in client.get_aliases().aliases}
+    assert aliases == {"techfiling": name}

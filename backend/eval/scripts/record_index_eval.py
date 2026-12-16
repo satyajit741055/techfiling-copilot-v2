@@ -41,10 +41,10 @@ PROBE_MIN_CHARS = 400
 
 def resolve_alias(client: QdrantClient, alias: str) -> str:
     """Return the collection the alias points to."""
-    for a in client.get_aliases().aliases:
-        if a.alias_name == alias:
-            return a.collection_name
-    raise SystemExit(f"Alias {alias!r} not found; run index.py with --set-alias")
+    name = store.alias_target(client, alias)
+    if name is None:
+        raise SystemExit(f"Alias {alias!r} not found; run index.py with --set-alias")
+    return name
 
 
 def pick_probes(chunks: list[dict], per_doc: int = PROBES_PER_DOC) -> list[dict]:

@@ -129,3 +129,11 @@ def test_switch_alias_moves_to_new_collection(client: QdrantClient) -> None:
 
     aliases = {a.alias_name: a.collection_name for a in client.get_aliases().aliases}
     assert aliases == {"techfiling": "new"}
+
+
+def test_alias_target_is_none_until_set(client: QdrantClient) -> None:
+    build(client)
+
+    assert store.alias_target(client, "techfiling") is None
+    store.switch_alias(client, "techfiling", "test")
+    assert store.alias_target(client, "techfiling") == "test"

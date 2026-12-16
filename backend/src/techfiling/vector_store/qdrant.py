@@ -203,10 +203,18 @@ def collection_metadata(client: QdrantClient, name: str) -> dict[str, Any]:
     return client.get_collection(name).config.metadata or {}
 
 
+def alias_target(client: QdrantClient, alias: str) -> str | None:
+    """Return the collection ``alias`` points to, or None if the alias does not exist."""
+    for a in client.get_aliases().aliases:
+        if a.alias_name == alias:
+            return a.collection_name
+    return None
+
+
 def switch_alias(client: QdrantClient, alias: str, name: str) -> None:
     """Point ``alias`` at collection ``name`` in one atomic operation."""
     operations: list[Any] = []
-    if any(a.alias_name == alias for a in client.get_aliases().aliases):
+    if alias_target(client, alias) is not None:
         operations.append(
             models.DeleteAliasOperation(
                 delete_alias=models.DeleteAlias(alias_name=alias)

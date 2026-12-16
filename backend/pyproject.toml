@@ -13,7 +13,29 @@ dependencies = [
     "lxml>=6.2.1",
     "numpy>=2.5.5",
     "pydantic-settings>=2.16.4",
+    "qdrant-client>=1.20.1",
     "sentence-transformers>=6.3.0",
+    "torch>=2.15.0",
+]
+
+# PyTorch builds live on PyTorch's own index, not PyPI. `explicit` = only packages mapped in
+# [tool.uv.sources] come from these indexes; everything else still comes from PyPI.
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+# Windows dev laptop: CUDA 13.2 build (Blackwell GPU needs CUDA >= 12.8; driver supports 13.2).
+# Linux (Docker image, CPU-only cloud): small CPU build instead of PyPI's multi-GB CUDA wheel.
+torch = [
+    { index = "pytorch-cu132", marker = "sys_platform == 'win32'" },
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
 ]
 
 [project.scripts]

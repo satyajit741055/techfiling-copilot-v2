@@ -31,11 +31,11 @@ class Settings(BaseSettings):
         default=REPO_ROOT / "data", description="Root for raw, parsed and chunked data"
     )
     qdrant_url: str = Field(
-        default="http://localhost:6333", description="Qdrant HTTP endpoint"
+        default="http://127.0.0.1:6333", description="Qdrant HTTP endpoint"
     )
     qdrant_collection: str = Field(
         default="techfiling",
-        description="Base name: each index run creates <name>_<chunk run timestamp>",
+        description="Alias the API queries; each index run creates <name>_<chunk_run>_<model>",
     )
 
     embedding_model: str = Field(

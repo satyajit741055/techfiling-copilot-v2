@@ -32,7 +32,7 @@ def test_defaults_apply_when_only_required_field_is_set(
 
     assert settings.sec_user_agent == "Test User test@example.com"
     assert settings.sec_max_requests_per_second == 5.0
-    assert settings.qdrant_url == "http://localhost:6333"
+    assert settings.qdrant_url == "http://127.0.0.1:6333"
     assert settings.qdrant_collection == "techfiling"
     assert settings.data_dir.is_absolute()
     assert settings.data_dir.name == "data"

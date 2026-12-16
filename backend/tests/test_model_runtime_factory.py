@@ -29,7 +29,9 @@ def make_settings(**overrides: Any) -> Settings:
 
 
 def test_injected_settings_choose_backend_and_unwrap_secret(fakes: None) -> None:
-    settings = make_settings(model_execution_mode="huggingface_api", huggingface_api_key="hf_x")
+    settings = make_settings(
+        model_execution_mode="huggingface_api", huggingface_api_key="hf_x"
+    )
 
     embedder = factory.create_embedder(settings=settings)
 
@@ -40,11 +42,16 @@ def test_injected_settings_choose_backend_and_unwrap_secret(fakes: None) -> None
 
 def test_component_mode_overrides_global_mode(fakes: None) -> None:
     settings = make_settings(
-        model_execution_mode="huggingface_api", embedding_execution_mode="local", device="cpu"
+        model_execution_mode="huggingface_api",
+        embedding_execution_mode="local",
+        device="cpu",
     )
 
     assert type(factory.create_embedder(settings=settings)).__name__ == "LocalEmbedder"
-    assert type(factory.create_reranker(settings=settings)).__name__ == "HuggingFaceApiReranker"
+    assert (
+        type(factory.create_reranker(settings=settings)).__name__
+        == "HuggingFaceApiReranker"
+    )
 
 
 def test_unknown_mode_argument_raises(fakes: None) -> None:

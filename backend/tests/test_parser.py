@@ -4,9 +4,7 @@ from techfiling.ingestion.parser import parse_table
 
 META = {"company": "Test Co"}
 
-HEADER = (
-    '<tr><td></td><td style="font-weight:bold">2024</td><td style="font-weight:bold">2023</td></tr>'
-)
+HEADER = '<tr><td></td><td style="font-weight:bold">2024</td><td style="font-weight:bold">2023</td></tr>'
 
 
 def _row(label: str, style: str, values: tuple[str, str] | None = None) -> str:

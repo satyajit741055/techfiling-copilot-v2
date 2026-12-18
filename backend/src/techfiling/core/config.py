@@ -53,8 +53,13 @@ class Settings(BaseSettings):
         description="Directory for cached sentence transformer models",
     )
     reranker_model: str = Field(
-        default="cross-encoder/ms-marco-MiniLM-L-6-v2",
-        description="Cross-encoder model for reranking",
+        default="cross-encoder/ettin-reranker-150m-v1",
+        description="Cross-encoder model for reranking (chosen in the step 1.2 experiments)",
+    )
+    retrieval_candidate_limit: int = Field(
+        default=30,
+        ge=1,
+        description="Hybrid prefetch per branch and number of candidates the reranker scores",
     )
     sparse_model: str = Field(
         default="Qdrant/bm25",

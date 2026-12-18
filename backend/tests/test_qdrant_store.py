@@ -3,7 +3,7 @@ from collections.abc import Iterator
 
 import numpy as np
 import pytest
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 from techfiling.vector_store import qdrant as store
 
@@ -137,3 +137,49 @@ def test_alias_target_is_none_until_set(client: QdrantClient) -> None:
     assert store.alias_target(client, "techfiling") is None
     store.switch_alias(client, "techfiling", "test")
     assert store.alias_target(client, "techfiling") == "test"
+
+
+SPARSE = [
+    models.SparseVector(indices=[1, 2], values=[1.0, 0.5]),
+    models.SparseVector(indices=[2, 3], values=[1.0, 1.0]),
+    models.SparseVector(indices=[4], values=[1.0]),
+]
+
+
+def test_collection_name_appends_sparse_model() -> None:
+    assert (
+        store.collection_name(
+            "techfiling", "run1", "BAAI/bge-base-en-v1.5", "Qdrant/bm25"
+        )
+        == "techfiling_run1_BAAI_bge-base-en-v1_5_Qdrant_bm25"
+    )
+
+
+def test_collection_has_idf_sparse_vector(client: QdrantClient) -> None:
+    store.create_collection(client, "test", 4)
+
+    sparse = client.get_collection("test").config.params.sparse_vectors
+    assert sparse[store.SPARSE_VECTOR].modifier == models.Modifier.IDF
+
+
+def test_upsert_with_sparse_then_verify(client: QdrantClient) -> None:
+    store.create_collection(client, "test", 4)
+    store.upsert_chunks(client, "test", CHUNKS, VECTORS, sparse_vectors=SPARSE)
+
+    assert store.verify_collection(
+        client, "test", CHUNKS, VECTORS, sparse_vectors=SPARSE
+    ) == {"points": 3, "documents": 2}
+
+
+def test_upsert_rejects_sparse_count_mismatch(client: QdrantClient) -> None:
+    store.create_collection(client, "test", 4)
+
+    with pytest.raises(ValueError, match="2 sparse vectors"):
+        store.upsert_chunks(client, "test", CHUNKS, VECTORS, sparse_vectors=SPARSE[:2])
+
+
+def test_verify_fails_when_points_lack_sparse_vectors(client: QdrantClient) -> None:
+    name = build(client)
+
+    with pytest.raises(ValueError, match="0 of 3 points have a bm25 vector"):
+        store.verify_collection(client, name, CHUNKS, VECTORS, sparse_vectors=SPARSE)

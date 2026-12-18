@@ -56,6 +56,14 @@ class Settings(BaseSettings):
         default="cross-encoder/ms-marco-MiniLM-L-6-v2",
         description="Cross-encoder model for reranking",
     )
+    sparse_model: str = Field(
+        default="Qdrant/bm25",
+        description="fastembed sparse model for BM25 term weights (index and query)",
+    )
+    fastembed_cache_dir: Path = Field(
+        default=REPO_ROOT / "models" / "fastembed",
+        description="Directory for cached fastembed model files",
+    )
     device: Literal["auto", "cpu", "cuda"] = Field(
         default="auto", description="Compute device for local models"
     )

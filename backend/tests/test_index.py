@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 from techfiling.embedding.dense import (
     EMBEDDINGS_FILENAME,
@@ -12,6 +12,7 @@ from techfiling.embedding.dense import (
     save_embeddings,
 )
 from techfiling.embedding.index import index_run, match_chunks
+from techfiling.vector_store import qdrant as store
 
 MODEL = "org/model-v1.5"
 CHUNKS = [
@@ -22,9 +23,45 @@ CHUNKS = [
         "fiscal_year": 2024,
         "type": "text",
         "text": f"text {i}",
+        "embed_text": f"crumb text {i}",
     }
     for i in range(3)
 ]
+NAME = "techfiling_run1_org_model-v1_5_Qdrant_bm25"
+
+
+class FakeSparseEncoder:
+    """One term per chunk number; ``fitted`` records the texts and sets avg_len."""
+
+    model_name = "Qdrant/bm25"
+
+    def __init__(self, avg_len: float = 256.0) -> None:
+        self.avg_len = avg_len
+        self.fitted_on: list[str] = []
+
+    def fitted(self, texts: list[str]) -> "FakeSparseEncoder":
+        fitted = FakeSparseEncoder(avg_len=3.0)
+        fitted.fitted_on = list(texts)
+        return fitted
+
+    def encode_documents(self, texts: list[str]) -> list[models.SparseVector]:
+        return [
+            models.SparseVector(indices=[int(t[-1]) + 1], values=[1.0]) for t in texts
+        ]
+
+    def info(self) -> dict:
+        return {"name": self.model_name, "k": 1.2, "b": 0.75, "avg_len": self.avg_len}
+
+
+def run_index(chunks_dir: Path, client: QdrantClient, **kwargs) -> str:
+    return index_run(
+        chunks_dir,
+        client=client,
+        model_name=MODEL,
+        base_name="techfiling",
+        sparse_encoder=FakeSparseEncoder(),
+        **kwargs,
+    )
 
 
 def write_run(chunks_dir: Path, ids: list[str], dimension: int = 4) -> None:
@@ -71,18 +108,33 @@ def test_index_run_builds_verifies_and_sets_alias(
     chunks_dir = tmp_path / "run1"
     write_run(chunks_dir, [c["chunk_id"] for c in CHUNKS])
 
-    name = index_run(
-        chunks_dir,
-        client=client,
-        model_name=MODEL,
-        base_name="techfiling",
-        set_alias=True,
-    )
+    name = run_index(chunks_dir, client, set_alias=True)
 
-    assert name == "techfiling_run1_org_model-v1_5"
+    assert name == NAME
     assert client.count(name).count == 3
     aliases = {a.alias_name: a.collection_name for a in client.get_aliases().aliases}
     assert aliases == {"techfiling": name}
+
+
+def test_index_run_stores_bm25_vectors_and_sparse_metadata(
+    tmp_path: Path, client: QdrantClient
+) -> None:
+    chunks_dir = tmp_path / "run1"
+    write_run(chunks_dir, [c["chunk_id"] for c in CHUNKS])
+
+    name = run_index(chunks_dir, client)
+
+    has_bm25 = models.Filter(
+        must=[models.HasVectorCondition(has_vector=store.SPARSE_VECTOR)]
+    )
+    assert client.count(name, count_filter=has_bm25).count == 3
+    assert store.collection_metadata(client, name)["sparse_model"] == {
+        "name": "Qdrant/bm25",
+        "k": 1.2,
+        "b": 0.75,
+        "avg_len": 3.0,
+        "text_field": "embed_text",
+    }
 
 
 def test_index_run_refuses_unfinished_run(tmp_path: Path, client: QdrantClient) -> None:
@@ -91,7 +143,7 @@ def test_index_run_refuses_unfinished_run(tmp_path: Path, client: QdrantClient) 
     (chunks_dir / "org__model-v1.5" / MANIFEST_FILENAME).unlink()
 
     with pytest.raises(FileNotFoundError, match="did not finish"):
-        index_run(chunks_dir, client=client, model_name=MODEL, base_name="techfiling")
+        run_index(chunks_dir, client)
 
 
 def test_index_run_rejects_dimension_mismatch(
@@ -101,7 +153,7 @@ def test_index_run_rejects_dimension_mismatch(
     write_run(chunks_dir, [c["chunk_id"] for c in CHUNKS], dimension=768)
 
     with pytest.raises(ValueError, match="manifest says 768"):
-        index_run(chunks_dir, client=client, model_name=MODEL, base_name="techfiling")
+        run_index(chunks_dir, client)
 
 
 def test_recreate_of_served_collection_restores_alias(
@@ -109,21 +161,9 @@ def test_recreate_of_served_collection_restores_alias(
 ) -> None:
     chunks_dir = tmp_path / "run1"
     write_run(chunks_dir, [c["chunk_id"] for c in CHUNKS])
-    name = index_run(
-        chunks_dir,
-        client=client,
-        model_name=MODEL,
-        base_name="techfiling",
-        set_alias=True,
-    )
+    name = run_index(chunks_dir, client, set_alias=True)
 
-    index_run(
-        chunks_dir,
-        client=client,
-        model_name=MODEL,
-        base_name="techfiling",
-        recreate=True,
-    )
+    run_index(chunks_dir, client, recreate=True)
 
     aliases = {a.alias_name: a.collection_name for a in client.get_aliases().aliases}
     assert aliases == {"techfiling": name}

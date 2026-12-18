@@ -1,4 +1,8 @@
-"""Load a saved embedding run into a new Qdrant collection (no model needed)."""
+"""Load a saved embedding run into a new Qdrant collection, adding BM25 sparse vectors.
+
+No dense model is needed: dense vectors come from the saved run. BM25 is computed here
+(cheap, CPU, deterministic).
+"""
 
 from __future__ import annotations
 
@@ -18,9 +22,12 @@ from techfiling.embedding.dense import (
     load_embeddings,
     model_dir_name,
 )
+from techfiling.embedding.sparse import Bm25Encoder, create_sparse_encoder
 from techfiling.vector_store import qdrant as store
 
 logger = logging.getLogger(__name__)
+
+SPARSE_TEXT_FIELD = "embed_text"
 
 
 def load_manifest(run_dir: Path) -> dict[str, Any]:
@@ -64,17 +71,19 @@ def index_run(
     client: QdrantClient,
     model_name: str,
     base_name: str,
+    sparse_encoder: Bm25Encoder,
     recreate: bool = False,
     set_alias: bool = False,
     batch_size: int = 256,
 ) -> str:
-    """Index one embed run into ``<base_name>_<chunk_run>_<model>`` and return its name.
+    """Index one embed run into ``<base_name>_<chunk_run>_<model>_<sparse_model>`` and return its name.
 
     Args:
         chunks_dir: Chunk run directory that contains the model's embed run folder.
         client: Qdrant client (a server, or ``QdrantClient(":memory:")`` in tests).
         model_name: Embedding model whose run folder is indexed.
         base_name: Collection name prefix; also the alias name the API queries.
+        sparse_encoder: BM25 encoder. Its ``avg_len`` is refitted on this run's chunks.
         recreate: Delete and rebuild the collection if it already exists.
         set_alias: After verification, point the ``base_name`` alias at the new collection.
             Done anyway when ``recreate`` rebuilds the collection the alias serves.
@@ -98,8 +107,18 @@ def index_run(
             f"Vectors have dimension {vectors.shape[1]}, manifest says {model_info['dimension']}"
         )
     chunks = match_chunks(load_chunks(chunks_dir), chunk_ids)
+    texts = [c[SPARSE_TEXT_FIELD] for c in chunks]
+    sparse_encoder = sparse_encoder.fitted(texts)
+    sparse_vectors = sparse_encoder.encode_documents(texts)
+    logger.info(
+        "BM25: %d sparse vectors (avg_len=%.2f)",
+        len(sparse_vectors),
+        sparse_encoder.avg_len,
+    )
 
-    name = store.collection_name(base_name, manifest["chunk_run"], model_name)
+    name = store.collection_name(
+        base_name, manifest["chunk_run"], model_name, sparse_encoder.model_name
+    )
     # Deleting a collection also deletes its aliases, so --recreate on the served
     # collection must point the alias back once the rebuild is verified.
     served = store.alias_target(client, base_name) == name
@@ -113,11 +132,19 @@ def index_run(
         client,
         name,
         int(vectors.shape[1]),
-        metadata={"chunk_run": manifest["chunk_run"], "embedding_model": model_info},
+        metadata={
+            "chunk_run": manifest["chunk_run"],
+            "embedding_model": model_info,
+            "sparse_model": {**sparse_encoder.info(), "text_field": SPARSE_TEXT_FIELD},
+        },
         recreate=recreate,
     )
-    store.upsert_chunks(client, name, chunks, vectors, batch_size)
-    summary = store.verify_collection(client, name, chunks, vectors)
+    store.upsert_chunks(
+        client, name, chunks, vectors, batch_size, sparse_vectors=sparse_vectors
+    )
+    summary = store.verify_collection(
+        client, name, chunks, vectors, sparse_vectors=sparse_vectors
+    )
     logger.info(
         "Verified %s: %d points, %d documents",
         name,
@@ -166,6 +193,7 @@ def main() -> None:
             client=client,
             model_name=args.model or settings.embedding_model,
             base_name=settings.qdrant_collection,
+            sparse_encoder=create_sparse_encoder(settings),
             recreate=args.recreate,
             set_alias=args.set_alias,
             batch_size=args.batch_size,

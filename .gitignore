@@ -230,3 +230,6 @@ models/
 
 # Agent instructions (local only)
 AGENTS.md
+
+# Study questions (local until the project wraps up)
+docs/questions.md

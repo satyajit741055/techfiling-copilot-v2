@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
 ExecutionMode = Literal["local", "huggingface_api"]
+LLMProvider = Literal["ollama", "openai", "huggingface"]
 
 
 class Settings(BaseSettings):
@@ -94,10 +95,60 @@ class Settings(BaseSettings):
         default="https://router.huggingface.co/hf-inference/models/{model}",
         description="Reranker endpoint; '{model}' is replaced by the reranker model",
     )
+    huggingface_llm_provider: str = Field(
+        default="auto",
+        description="Inference provider for chat models; 'auto' = first provider serving the model",
+    )
     huggingface_timeout: float = Field(
         default=120.0,
         gt=0,
         description="Timeout in seconds for Hugging Face API requests",
+    )
+
+    context_k: int = Field(
+        default=5, ge=1, description="Retrieved chunks given to the LLM, best first"
+    )
+    prompt_version: str = Field(
+        default="v1", description="System prompt version (generation/prompts.py)"
+    )
+    llm_provider: LLMProvider = Field(
+        default="ollama", description="Chat model backend for generation"
+    )
+    llm_model: str = Field(
+        default="qwen2.5-7b-instruct:latest",
+        description="Model name for the chosen provider (an Ollama tag, an OpenAI model, ...)",
+    )
+    llm_temperature: float = Field(
+        default=0.0, ge=0, le=2, description="0 = most repeatable output"
+    )
+    llm_max_tokens: int = Field(
+        default=1024, gt=0, description="Output token limit per LLM call"
+    )
+    llm_timeout: float = Field(
+        default=300.0,
+        gt=0,
+        description="Seconds per LLM call; a cold local model can take over a minute",
+    )
+    llm_max_retries: int = Field(
+        default=2,
+        ge=0,
+        description="SDK retries (with backoff) for hosted LLM APIs on 429/5xx/connection errors",
+    )
+    openai_api_key: SecretStr | None = Field(
+        default=None, description="Required when llm_provider=openai"
+    )
+    ollama_url: str = Field(
+        default="http://127.0.0.1:11434", description="Ollama HTTP endpoint"
+    )
+    ollama_num_ctx: int = Field(
+        default=8192,
+        gt=0,
+        description="Ollama context window in tokens; longer prompts are cut silently",
+    )
+    ollama_structured_output: Literal["json", "schema"] = Field(
+        default="json",
+        description="'json' = JSON mode, field order from the prompt; "
+        "'schema' = shape enforced, but Ollama orders keys alphabetically",
     )
 
     @property

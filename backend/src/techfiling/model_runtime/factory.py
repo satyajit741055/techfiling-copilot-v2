@@ -1,7 +1,7 @@
-"""Select embedding and reranking backends from the configured execution mode.
+"""Select embedding, reranking and LLM backends from settings.
 
 This is the only place that decides *where* a model runs. Callers ask for an
-embedder or reranker and receive an object implementing the shared interface.
+embedder, reranker or LLM and receive an object implementing the shared interface.
 """
 
 from __future__ import annotations
@@ -10,18 +10,30 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from techfiling.core.config import Settings, get_settings
+from pydantic import SecretStr
 
-from .huggingface_api import HuggingFaceApiEmbedder, HuggingFaceApiReranker
+from techfiling.core.config import LLMProvider, Settings, get_settings
+
+from .huggingface_api import (
+    HuggingFaceApiEmbedder,
+    HuggingFaceApiLLM,
+    HuggingFaceApiReranker,
+)
+from .llm_ollama import OllamaLLM
+from .llm_openai import OpenAILLM
 from .local import LocalEmbedder, LocalReranker
-from .types import Embedder, Reranker
+from .types import LLM, Embedder, Reranker
 
 logger = logging.getLogger(__name__)
 
 
+def _secret(value: SecretStr | None) -> str | None:
+    """Unwrap a secret; an empty value (``KEY=`` in .env) counts as missing."""
+    return (value.get_secret_value() or None) if value else None
+
+
 def _huggingface_api_key(settings: Settings) -> str | None:
-    key = settings.huggingface_api_key
-    return key.get_secret_value() if key else None
+    return _secret(settings.huggingface_api_key)
 
 
 def _local_device(device: str | None, settings: Settings) -> str:
@@ -88,6 +100,50 @@ def create_reranker(
             timeout=settings.huggingface_timeout,
         )
     raise ValueError(f"Unknown reranker execution mode: {mode}")
+
+
+def create_llm(
+    model_name: str | None = None,
+    *,
+    provider: LLMProvider | None = None,
+    settings: Settings | None = None,
+) -> LLM:
+    """Return the chat model for ``provider`` (default: the configured LLM provider)."""
+    settings = settings or get_settings()
+    provider = provider or settings.llm_provider
+    model_name = model_name or settings.llm_model
+    if provider == "ollama":
+        return OllamaLLM(
+            model_name,
+            base_url=settings.ollama_url,
+            temperature=settings.llm_temperature,
+            max_tokens=settings.llm_max_tokens,
+            num_ctx=settings.ollama_num_ctx,
+            timeout=settings.llm_timeout,
+            structured_output=settings.ollama_structured_output,
+        )
+    if provider == "openai":
+        api_key = _secret(settings.openai_api_key)
+        if api_key is None:
+            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+        return OpenAILLM(
+            model_name,
+            api_key=api_key,
+            temperature=settings.llm_temperature,
+            max_tokens=settings.llm_max_tokens,
+            timeout=settings.llm_timeout,
+            max_retries=settings.llm_max_retries,
+        )
+    if provider == "huggingface":
+        return HuggingFaceApiLLM(
+            model_name,
+            api_key=_huggingface_api_key(settings),
+            inference_provider=settings.huggingface_llm_provider,
+            temperature=settings.llm_temperature,
+            max_tokens=settings.llm_max_tokens,
+            timeout=settings.llm_timeout,
+        )
+    raise ValueError(f"Unknown LLM provider: {provider}")
 
 
 def check_index_compatibility(

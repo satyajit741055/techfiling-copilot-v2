@@ -1,7 +1,8 @@
-"""Hugging Face hosted-inference embedding and reranking backends."""
+"""Hugging Face hosted-inference embedding, reranking and chat backends."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from functools import cached_property
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 import httpx
 import numpy as np
 
-from .types import BGE_QUERY_PREFIX, l2_normalize
+from .types import BGE_QUERY_PREFIX, ChatMessage, LLMError, LLMResponse, l2_normalize
 
 API_BATCH_SIZE = 32
 
@@ -46,7 +47,9 @@ class HuggingFaceApiEmbedder:
 
     def _embed(self, texts: list[str]) -> np.ndarray:
         vectors = np.asarray(
-            self.client.feature_extraction(texts, model=self.model_name, normalize=True),
+            self.client.feature_extraction(
+                texts, model=self.model_name, normalize=True
+            ),
             dtype=np.float32,
         )
         if vectors.ndim == 1:
@@ -125,15 +128,23 @@ class HuggingFaceApiReranker:
             result = result.get("results", result.get("data", [result]))
         if not isinstance(result, list) or len(result) != document_count:
             count = len(result) if isinstance(result, list) else type(result).__name__
-            raise ValueError(f"Reranker returned {count} results for {document_count} documents")
+            raise ValueError(
+                f"Reranker returned {count} results for {document_count} documents"
+            )
 
         scores = np.empty(document_count, dtype=np.float32)
         indexed = all(isinstance(item, dict) and "index" in item for item in result)
-        if indexed and {int(item["index"]) for item in result} != set(range(document_count)):
-            raise ValueError("Reranker response has missing or duplicate document indices")
+        if indexed and {int(item["index"]) for item in result} != set(
+            range(document_count)
+        ):
+            raise ValueError(
+                "Reranker response has missing or duplicate document indices"
+            )
         for position, item in enumerate(result):
             if not isinstance(item, dict) or "score" not in item:
-                raise ValueError(f"Reranker result {position} has no numeric score: {item!r}")
+                raise ValueError(
+                    f"Reranker result {position} has no numeric score: {item!r}"
+                )
             index = int(item["index"]) if indexed else position
             if not 0 <= index < document_count:
                 raise ValueError(f"Reranker returned invalid document index {index}")
@@ -152,10 +163,98 @@ class HuggingFaceApiReranker:
         documents = list(documents)
         if not documents:
             return np.empty(0, dtype=np.float32)
-        score_batch = self._score_tei if self.tei_format else self._score_hf_text_ranking
+        score_batch = (
+            self._score_tei if self.tei_format else self._score_hf_text_ranking
+        )
         return np.concatenate(
             [
                 score_batch(query, documents[i : i + API_BATCH_SIZE])
                 for i in range(0, len(documents), API_BATCH_SIZE)
             ]
+        )
+
+
+class HuggingFaceApiLLM:
+    """Chat model through Hugging Face Inference Providers (OpenAI-compatible chat completions).
+
+    ``inference_provider`` is the company serving the model (``"auto"`` = the first one
+    available); it is not ``provider``, which names this backend. With a schema, sends a
+    ``json_schema`` response format; whether it is enforced depends on the inference provider.
+    """
+
+    provider = "huggingface"
+
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        api_key: str | None,
+        inference_provider: str = "auto",
+        temperature: float = 0.0,
+        max_tokens: int = 1024,
+        timeout: float = 120.0,
+        client: Any | None = None,
+    ) -> None:
+        if client is None:
+            from huggingface_hub import InferenceClient
+
+            client = InferenceClient(
+                provider=inference_provider,  # type: ignore[arg-type]
+                api_key=api_key,
+                timeout=timeout,
+            )
+        self.client = client
+        self.model_name = model_name
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+
+    def complete(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        json_schema: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        from huggingface_hub.errors import HfHubHTTPError, HTTPError
+
+        response_format = None
+        if json_schema is not None:
+            response_format = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": json_schema.get("title", "response"),
+                    "schema": json_schema,
+                    "strict": True,
+                },
+            }
+
+        start = time.perf_counter()
+        try:
+            output = self.client.chat_completion(
+                messages=[m.model_dump() for m in messages],
+                model=self.model_name,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                response_format=response_format,
+            )
+        except HfHubHTTPError as e:
+            status = e.response.status_code if e.response is not None else "?"
+            raise LLMError(
+                f"Hugging Face returned HTTP {status} for model {self.model_name!r}: {e}"
+            ) from e
+        except HTTPError as e:  # connection errors and InferenceTimeoutError
+            raise LLMError(
+                f"Hugging Face request failed ({type(e).__name__}): {e}"
+            ) from e
+        latency_ms = (time.perf_counter() - start) * 1000
+
+        choice = output.choices[0]
+        usage = output.usage
+        return LLMResponse(
+            text=choice.message.content or "",
+            provider=self.provider,
+            model=output.model or self.model_name,
+            prompt_tokens=usage.prompt_tokens if usage else 0,
+            completion_tokens=usage.completion_tokens if usage else 0,
+            latency_ms=latency_ms,
+            finish_reason=choice.finish_reason,
         )

@@ -276,19 +276,20 @@ def doc_metadata(soup: BeautifulSoup, path: Path) -> dict:
     }
 
 
+def child_text(tag, name: str) -> str | None:
+    """Stripped text of the first ``name`` descendant of ``tag``, or None if there is none."""
+    t = tag.find(name)
+    return t.get_text(strip=True) if t else None
+
+
 def parse_contexts(soup: BeautifulSoup) -> dict:
     """Map each XBRL context id to its reporting period (start/end/instant) and dimensions."""
     out = {}
     for c in soup.find_all("xbrli:context"):
-
-        def get(name):
-            t = c.find(name)
-            return t.get_text(strip=True) if t else None
-
-        inst = get("xbrli:instant")
+        inst = child_text(c, "xbrli:instant")
         out[c.get("id")] = {
-            "start": get("xbrli:startdate"),
-            "end": inst or get("xbrli:enddate"),
+            "start": child_text(c, "xbrli:startdate"),
+            "end": inst or child_text(c, "xbrli:enddate"),
             "instant": inst is not None,
             "dims": {
                 m.get("dimension"): clean(m.get_text())

@@ -28,7 +28,9 @@ class LocalEmbedder:
         if model is None:
             from sentence_transformers import SentenceTransformer
 
-            model = SentenceTransformer(model_name, device=device, cache_folder=str(cache_dir))
+            model = SentenceTransformer(
+                model_name, device=device, cache_folder=str(cache_dir)
+            )
         self.model = model
         self.model_name = model_name
         self.query_prefix = query_prefix
@@ -52,7 +54,9 @@ class LocalEmbedder:
             convert_to_numpy=True,
         ).astype("float32")
 
-    def encode_documents(self, texts: Sequence[str], batch_size: int = 64) -> np.ndarray:
+    def encode_documents(
+        self, texts: Sequence[str], batch_size: int = 64
+    ) -> np.ndarray:
         return self.model.encode(
             list(texts),
             batch_size=batch_size,

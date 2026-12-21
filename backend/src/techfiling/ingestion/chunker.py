@@ -28,9 +28,14 @@ SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z(\"'])")
 
 # Short sub-headings the parser emits as paragraphs ("Intelligent Cloud", "Greater China",
 # "Revenue Recognition"); starting a chunk at them keeps a subsection's text together.
-PSEUDO_HEADING_MAX_CHARS = 80    # Headings are short. Body paragraphs almost never are.
-PSEUDO_HEADING_END = re.compile(r"[.:;,?!)]$")  # Real headings usually don't end with punctuations
-PSEUDO_HEADING_START = re.compile(r"^[(\d•\-/]")  # The text must not start with (, a digit, •, - or /.
+PSEUDO_HEADING_MAX_CHARS = 80  # Headings are short. Body paragraphs almost never are.
+PSEUDO_HEADING_END = re.compile(
+    r"[.:;,?!)]$"
+)  # Real headings usually don't end with punctuations
+PSEUDO_HEADING_START = re.compile(
+    r"^[(\d•\-/]"
+)  # The text must not start with (, a digit, •, - or /.
+
 
 def load_document_metadata(doc_id: str, parsed_dir: Path) -> dict:
     """Load and validate document metadata from its JSON file.
@@ -62,9 +67,12 @@ def load_document_metadata(doc_id: str, parsed_dir: Path) -> dict:
     required_fields = ["ticker", "fiscal_year", "form", "period_end"]
     missing = [field for field in required_fields if metadata.get(field) is None]
     if missing:
-        raise ValueError(f"Missing required metadata fields in {path.name}: {', '.join(missing)}")
+        raise ValueError(
+            f"Missing required metadata fields in {path.name}: {', '.join(missing)}"
+        )
 
     return metadata
+
 
 def load_elements(doc_id: str, parsed_dir: Path) -> list[dict]:
     """Load parsed elements for a document from its JSON Lines file.
@@ -79,9 +87,15 @@ def load_elements(doc_id: str, parsed_dir: Path) -> list[dict]:
     with (parsed_dir / f"{doc_id}.elements.jsonl").open(encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
 
+
 def breadcrumb(e: dict, headings: list[str]) -> str:
     """Build a searchable document breadcrumb using the two latest headings."""
-    parts = [e["doc_id"].replace("_", " "), e.get("part"), e.get("section"), e.get("section_title")]
+    parts = [
+        e["doc_id"].replace("_", " "),
+        e.get("part"),
+        e.get("section"),
+        e.get("section_title"),
+    ]
     return " > ".join([p for p in parts if p] + headings[-2:])
 
 
@@ -98,10 +112,12 @@ def looks_like_heading(e: dict, nxt: dict | None) -> bool:
         and not PSEUDO_HEADING_START.match(text)
     )
 
+
 def is_sentence_heading(text: str) -> bool:
     """Return whether a heading is a sentence-style title (e.g. a risk factor), not a label."""
     t = text.strip()
     return t.endswith((".", "?", "!")) and len(t.split()) >= 5
+
 
 def push_heading(stack: list[tuple[str, bool]], text: str, has_body: bool) -> None:
     """Add a parser heading to the heading path, keeping sibling titles from nesting.
@@ -118,6 +134,7 @@ def push_heading(stack: list[tuple[str, bool]], text: str, has_body: bool) -> No
         else:
             stack.clear()
     stack.append((text, is_sentence_heading(text)))
+
 
 def concise_table_intro(intro: str | None, max_chars: int = 300) -> str:
     """Extract the latest complete sentences from a table introduction.
@@ -145,6 +162,7 @@ def concise_table_intro(intro: str | None, max_chars: int = 300) -> str:
         selected.append(sentence)
         total += additional
     return " ".join(reversed(selected))
+
 
 def split_table_markdown(md: str, max_chars: int) -> list[str]:
     """Split a Markdown table by rows while repeating its header in each piece.
@@ -176,6 +194,7 @@ def split_table_markdown(md: str, max_chars: int) -> list[str]:
         pieces.append("\n".join(head + cur))
     return pieces
 
+
 def split_long(text: str, max_chars: int) -> list[str]:
     """Split oversized text at sentence boundaries into size-limited pieces.
 
@@ -191,6 +210,7 @@ def split_long(text: str, max_chars: int) -> list[str]:
     if cur:
         parts.append(cur)
     return parts
+
 
 def chunk_document(
     els: list[dict],
@@ -245,7 +265,7 @@ def chunk_document(
             emit("text", "\n\n".join(buf), buf_orders[:], ref)
         buf.clear()
         buf_orders.clear()
-    
+
     for i, e in enumerate(els):
         key = (e["part"], e["section"])
         if key != state["key"]:  # new Item -> hard boundary
@@ -253,13 +273,15 @@ def chunk_document(
                 flush(state["first"])
             heading_path.clear()
             state["key"] = key
-        
+
         if (
             pseudo_headings
             and sum(map(len, buf)) >= min_chars
             and looks_like_heading(e, els[i + 1] if i + 1 < len(els) else None)
         ):
-            flush(e)  # sub-heading after real content = new topic; heading text stays in the body
+            flush(
+                e
+            )  # sub-heading after real content = new topic; heading text stays in the body
         state["first"] = e
         ref = e
 
@@ -306,6 +328,7 @@ def chunk_document(
         flush(state["first"])
     return chunks
 
+
 def merge_tiny(
     chunks: list[dict], min_chars: int = MIN_CHARS, max_chars: int = MAX_CHARS
 ) -> list[dict]:
@@ -345,8 +368,10 @@ def merge_tiny(
 def list_doc_ids(parsed_dir: Path) -> list[str]:
     """Return sorted document IDs discovered in the parsed-data directory."""
     return sorted(
-        p.name.removesuffix(".elements.jsonl") for p in parsed_dir.glob("*.elements.jsonl")
+        p.name.removesuffix(".elements.jsonl")
+        for p in parsed_dir.glob("*.elements.jsonl")
     )
+
 
 def chunk_doc_id(
     doc_id: str,
@@ -371,7 +396,11 @@ def chunk_doc_id(
     """
     metadata = load_document_metadata(doc_id, parsed_dir)
     chunks = chunk_document(
-        load_elements(doc_id, parsed_dir), max_chars, table_max_chars, pseudo_headings, min_chars
+        load_elements(doc_id, parsed_dir),
+        max_chars,
+        table_max_chars,
+        pseudo_headings,
+        min_chars,
     )
 
     chunks = merge_tiny(chunks, min_chars, max_chars)
@@ -392,9 +421,12 @@ def write_chunks(chunks: list[dict], path: Path) -> None:
         for c in chunks:
             fh.write(json.dumps(c, ensure_ascii=False) + "\n")
 
+
 def main() -> None:
     """Run the command-line workflow for chunking every parsed document."""
-    parser = argparse.ArgumentParser(description="Chunk parsed 10-K elements (no embedding).")
+    parser = argparse.ArgumentParser(
+        description="Chunk parsed 10-K elements (no embedding)."
+    )
     parser.add_argument("--parsed-dir", type=Path, help="default: <data_dir>/parsed")
     parser.add_argument(
         "--out-dir",
@@ -412,7 +444,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
     )
 
     data_dir = get_settings().data_dir
@@ -435,8 +468,6 @@ def main() -> None:
         total += len(chunks)
         logger.info(f"{doc_id}: {len(chunks)} chunks")
     logger.info(f"Total chunks: {total}")
-
-
 
 
 if __name__ == "__main__":

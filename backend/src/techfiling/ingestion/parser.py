@@ -60,11 +60,14 @@ DATE_RE = re.compile(
 CURRENCY_RE = re.compile(r"^(?:US\$|C\$|A\$|\$|€|£|¥)$")
 NUM_CORE_RE = re.compile(r"^\d[\d,]*(?:\.\d+)?$|^\.\d+$")
 UNITS_ONLY_RE = re.compile(
-    r"^\(?\s*(?:\$|dollars|amounts)?\s*in\s+(?:millions|thousands|billions)\b[^)]*\)?$", re.I
+    r"^\(?\s*(?:\$|dollars|amounts)?\s*in\s+(?:millions|thousands|billions)\b[^)]*\)?$",
+    re.I,
 )
 MAGNITUDES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
 MAGNITUDE_RE = re.compile(r"(thousand|million|billion|trillion)s?$", re.I)
-PAGE_NUM_RE = re.compile(r"^(?:page\s*)?(?:\d{1,3}|[ivxlc]{1,6})$|^[-–—]\s*\d{1,3}\s*[-–—]$", re.I)
+PAGE_NUM_RE = re.compile(
+    r"^(?:page\s*)?(?:\d{1,3}|[ivxlc]{1,6})$|^[-–—]\s*\d{1,3}\s*[-–—]$", re.I
+)
 FOOTNOTE_MARKER_RE = re.compile(
     r"^(?:\(\s*(?:[a-z]|\d{1,2}|[ivx]{1,4})\s*\)|[*†‡§]+|\d{1,2})$", re.I
 )
@@ -201,7 +204,10 @@ def is_bold(tag) -> bool:
     for s in nodes:
         p, bold = s.parent, False
         while p is not None:
-            if p.name in ("b", "strong") or style_of(p).get("font-weight") in BOLD_WEIGHTS:
+            if (
+                p.name in ("b", "strong")
+                or style_of(p).get("font-weight") in BOLD_WEIGHTS
+            ):
                 bold = True
                 break
             if p is tag:
@@ -240,7 +246,9 @@ def doc_metadata(soup: BeautifulSoup, path: Path) -> dict:
         if name.startswith("dei:") and name not in dei:
             dei[name] = clean(t.get_text())
 
-    company = dei.get("dei:EntityRegistrantName") or path.stem.split("__")[0].replace("_", " ")
+    company = dei.get("dei:EntityRegistrantName") or path.stem.split("__")[0].replace(
+        "_", " "
+    )
     ticker = clean(dei.get("dei:TradingSymbol")).upper()
     form = clean(dei.get("dei:DocumentType")).upper()
     fiscal_year_text = clean(dei.get("dei:DocumentFiscalYearFocus"))
@@ -257,11 +265,15 @@ def doc_metadata(soup: BeautifulSoup, path: Path) -> dict:
         if not value
     ]
     if missing:
-        raise ValueError(f"{path.name}: missing required DEI metadata: {', '.join(missing)}")
+        raise ValueError(
+            f"{path.name}: missing required DEI metadata: {', '.join(missing)}"
+        )
     if form != "10-K":
         raise ValueError(f"{path.name}: expected DEI DocumentType '10-K', got {form!r}")
     if not fiscal_year_text.isdigit():
-        raise ValueError(f"{path.name}: invalid DEI DocumentFiscalYearFocus {fiscal_year_text!r}")
+        raise ValueError(
+            f"{path.name}: invalid DEI DocumentFiscalYearFocus {fiscal_year_text!r}"
+        )
     period_end = normalize_dei_date(period_end, path)
     fiscal_year = int(fiscal_year_text)
     return {
@@ -318,7 +330,14 @@ def parse_fact(t) -> XbrlFact:
             shown = None
     value = None if shown is None else sign * shown * 10**scale
     return XbrlFact(
-        t.get("id"), t.get("name"), t.get("contextref"), t.get("unitref"), scale, sign, shown, value
+        t.get("id"),
+        t.get("name"),
+        t.get("contextref"),
+        t.get("unitref"),
+        scale,
+        sign,
+        shown,
+        value,
     )
 
 
@@ -366,7 +385,9 @@ def norm_key(t: str) -> str:
 
 def find_boilerplate(texts: list[str]) -> set[str]:
     """Find short lines that repeat often enough (e.g. running headers/footers) to be treated as boilerplate."""
-    counts = Counter(norm_key(t) for t in texts if len(t) <= CONFIG["boilerplate_max_len"])
+    counts = Counter(
+        norm_key(t) for t in texts if len(t) <= CONFIG["boilerplate_max_len"]
+    )
     return {k for k, n in counts.items() if n >= CONFIG["boilerplate_min_repeats"]}
 
 
@@ -391,10 +412,14 @@ def iter_blocks(node):
     run: list = []
 
     def flush():
-        if run and clean("".join(n.get_text("") if isinstance(n, Tag) else str(n) for n in run)):
+        if run and clean(
+            "".join(n.get_text("") if isinstance(n, Tag) else str(n) for n in run)
+        ):
             wrapper = Tag(name="div")
             for n in run:
-                wrapper.append(copy.copy(n) if isinstance(n, Tag) else NavigableString(str(n)))
+                wrapper.append(
+                    copy.copy(n) if isinstance(n, Tag) else NavigableString(str(n))
+                )
             yield wrapper
         run.clear()
 
@@ -432,7 +457,9 @@ def detect_section(text: str, bold: bool, allow_plain: bool = False):
             return None
         m = ITEM_RE.match(text) or PART_RE.match(text)
         title = clean(m.group(2)) if m else ""
-        if not m or (title and (not title[0].isupper() or title.endswith((".", ",", ";")))):
+        if not m or (
+            title and (not title[0].isupper() or title.endswith((".", ",", ";")))
+        ):
             return None
     if m := ITEM_RE.match(text):
         return "item", f"Item {m.group(1).upper()}", clean(m.group(2)) or None
@@ -485,7 +512,9 @@ def raw_rows(table) -> list[list[RawCell]]:
         A list of rows, each a list of RawCells sorted left-to-right by start column.
     """
     rows: list = []
-    carried: defaultdict = defaultdict(dict)  # row -> {col: copy of a rowspan cell from above}
+    carried: defaultdict = defaultdict(
+        dict
+    )  # row -> {col: copy of a rowspan cell from above}
     trs = [tr for tr in table.find_all("tr") if tr.find_parent("table") is table]
     for r, tr in enumerate(trs):
         col, cells = 0, []
@@ -493,7 +522,10 @@ def raw_rows(table) -> list[list[RawCell]]:
             while col in carried[r]:
                 cells.append(carried[r].pop(col))
                 col = cells[-1].start + cells[-1].span
-            cs, rs = max(1, int(td.get("colspan") or 1)), max(1, int(td.get("rowspan") or 1))
+            cs, rs = (
+                max(1, int(td.get("colspan") or 1)),
+                max(1, int(td.get("rowspan") or 1)),
+            )
             raw = td.get_text("")
             lead = raw.strip(" \t\r\n")
             nbsp = len(lead) - len(lead.lstrip("\xa0"))
@@ -507,7 +539,9 @@ def raw_rows(table) -> list[list[RawCell]]:
                     start=col,
                     span=cs,
                     bold=bool(text) and is_bold(td),
-                    indent_pt=indent_of(style_of(td)) + inner_pad + nbsp * CONFIG["nbsp_pt"],
+                    indent_pt=indent_of(style_of(td))
+                    + inner_pad
+                    + nbsp * CONFIG["nbsp_pt"],
                     fact_ids=[f.get("id") for f in td.find_all("ix:nonfraction")],
                     has_link=td.find("a", href=re.compile(r"^#")) is not None,
                 )
@@ -578,7 +612,10 @@ def merge_fragments(cells: list[RawCell]) -> list[RawCell]:
         c.ctype = cell_type(c.text)
         p = out[-1] if out else None
         glue = p is not None and (
-            (p.ctype in ("CURRENCY", "OPEN") and c.ctype in VALUE_TYPES | {"CURRENCY", "OPEN"})
+            (
+                p.ctype in ("CURRENCY", "OPEN")
+                and c.ctype in VALUE_TYPES | {"CURRENCY", "OPEN"}
+            )
             or (c.ctype == "SUFFIX" and p.ctype in VALUE_TYPES)
         )
         if glue:
@@ -599,12 +636,16 @@ def classify(merged: list[list[RawCell]]) -> str:
     if sum(c.has_link for c in cells) >= 0.5 * len(cells):
         return "toc"
     rows = [r for r in merged if r]
-    toc_rows = sum(bool(TOC_ROW_RE.match(clean(" ".join(c.text for c in r)))) for r in rows)
+    toc_rows = sum(
+        bool(TOC_ROW_RE.match(clean(" ".join(c.text for c in r)))) for r in rows
+    )
     if toc_rows >= TOC_MIN_ROWS and toc_rows >= 0.6 * len(rows):
         return "toc"  # unlinked table of contents: rows of "Part I" / "Item 1. Business ... 4"
     if any(c.fact_ids for c in cells):
         return "financial"
-    lstart = label_start(merged)  # ignore the label column: exhibit numbers like "3.1" are not data
+    lstart = label_start(
+        merged
+    )  # ignore the label column: exhibit numbers like "3.1" are not data
     values = [c for c in cells if c.start != lstart]
     numeric = sum(
         c.ctype == "NUMBER" for c in values
@@ -633,7 +674,8 @@ def label_start(merged) -> int:
     starts = [
         r[0].start
         for r in merged
-        if len(r) > 1 and any(c.ctype in ("NUMBER", "DASH") or c.fact_ids for c in r[1:])
+        if len(r) > 1
+        and any(c.ctype in ("NUMBER", "DASH") or c.fact_ids for c in r[1:])
     ]
     return Counter(starts).most_common(1)[0][0] if starts else 0
 
@@ -650,7 +692,8 @@ def header_row_count(merged, lstart: int) -> int:
         units_only = len(cells) == 1 and UNITS_RE.search(cells[0].text)
         label_empty = cells[0].start > lstart
         multi = len(cells) >= 2 and (
-            all(c.bold for c in cells) or any(c.ctype in ("YEAR", "DATE") for c in cells[1:])
+            all(c.bold for c in cells)
+            or any(c.ctype in ("YEAR", "DATE") for c in cells[1:])
         )
         if units_only or label_empty or multi:
             n = i + 1
@@ -686,7 +729,9 @@ def column_groups(data_rows, lstart: int) -> list[list[int]]:
     Returns:
         A sorted list of ``[start, end)`` intervals, one per logical column.
     """
-    multi = [c for r in data_rows if len(r) > 1 for c in r]  # single-cell rows are headings/notes
+    multi = [
+        c for r in data_rows if len(r) > 1 for c in r
+    ]  # single-cell rows are headings/notes
     primary = merge_intervals(
         [
             (c.start, c.start + c.span)
@@ -701,7 +746,9 @@ def column_groups(data_rows, lstart: int) -> list[list[int]]:
         if not any(c.start < ge and gs < c.start + c.span for gs, ge in primary)
     ]
     groups = sorted(primary + merge_intervals(rest))
-    return groups or merge_intervals([(c.start, c.start + c.span) for r in data_rows for c in r])
+    return groups or merge_intervals(
+        [(c.start, c.start + c.span) for r in data_rows for c in r]
+    )
 
 
 def project(cells, groups, is_header: bool):
@@ -739,7 +786,9 @@ def project(cells, groups, is_header: bool):
             # a wide text cell left-aligned with its column and spilling over columns that are
             # empty in this row (e.g. "Filed herewith" exhibit rows) is unambiguous
             spill = any(
-                o is not c and o.start < groups[j][1] and groups[j][0] < o.start + o.span
+                o is not c
+                and o.start < groups[j][1]
+                and groups[j][0] < o.start + o.span
                 for o in cells
                 for j in hits[1:]
             )
@@ -774,7 +823,9 @@ def to_cell(cs: list[RawCell]) -> Cell:
     text = clean(" ".join(c.text for c in cs))
     ctype = cell_type(text) if len(cs) > 1 else cs[0].ctype
     v, pct, cur, _ = (
-        parse_number(text) if ctype in ("NUMBER", "DASH") else (None, False, None, False)
+        parse_number(text)
+        if ctype in ("NUMBER", "DASH")
+        else (None, False, None, False)
     )
     if ctype == "YEAR":
         v = float(text[-4:])
@@ -811,9 +862,7 @@ class OpenGroup:
     mode: str | None = (
         None  # "nested" (children indented deeper) or "flat" (children at the same indent or less)
     )
-    child_indent: float = (
-        0.0  # indent of the first child; a flat group closes on a row shallower than this
-    )
+    child_indent: float = 0.0  # indent of the first child; a flat group closes on a row shallower than this
     n_data: int = 0
 
 
@@ -824,7 +873,9 @@ def is_header_value(v: Cell) -> bool:
     if v.ctype != "TEXT":
         return True
     # "2019 (4)": a year carrying a footnote marker
-    return bool(UNITS_ONLY_RE.match(v.text)) or cell_type(FOOTNOTE_RE.sub("", v.text).strip()) in (
+    return bool(UNITS_ONLY_RE.match(v.text)) or cell_type(
+        FOOTNOTE_RE.sub("", v.text).strip()
+    ) in (
         "YEAR",
         "DATE",
     )
@@ -873,7 +924,9 @@ def build_rows(data_rows, groups):
         if not label and has_values and all(is_header_value(v) for v in values):
             # repeated period header inside the table ("December 31," / "2016 2017" / "(in millions)")
             text = clean(" ".join(v.text for v in values if v.text))
-            rows.append(Row(text, 0, [text], "note", False, [Cell("", "EMPTY") for _ in values]))
+            rows.append(
+                Row(text, 0, [text], "note", False, [Cell("", "EMPTY") for _ in values])
+            )
             continue
         if (
             not label
@@ -881,26 +934,31 @@ def build_rows(data_rows, groups):
             and rows
             and rows[-1].row_type == "data"
         ):
-            label = rows[
-                -1
-            ].label  # continuation row: Apple prints "Operating leases" once for 2 lines
+            label = (
+                rows[-1].label
+            )  # continuation row: Apple prints "Operating leases" once for 2 lines
         row_type = "heading" if label and not has_values else "data"
         indent = (
             label_cells[0].indent_pt if label_cells else math.inf
         )  # unlabeled row continues the group
         is_total = bool(TOTAL_RE.match(label))
-        bare = is_total and closes_group(label, "")  # "Total", "Subtotal", "Total (2)(3)"
+        bare = is_total and closes_group(
+            label, ""
+        )  # "Total", "Subtotal", "Total (2)(3)"
         owner = None
         if is_total:  # a bare total only closes a group that has something to add up
             owner = next(
                 (
                     i
                     for i in range(len(stack) - 1, -1, -1)
-                    if closes_group(label, stack[i].label) and (not bare or stack[i].n_data >= 2)
+                    if closes_group(label, stack[i].label)
+                    and (not bare or stack[i].n_data >= 2)
                 ),
                 None,
             )
-        elif row_type == "data" and NET_RE.match(label):  # "Net X" closes "Net change in X:"
+        elif row_type == "data" and NET_RE.match(
+            label
+        ):  # "Net X" closes "Net change in X:"
             owner = next(
                 (
                     i
@@ -947,7 +1005,10 @@ def is_units_line(t: str) -> bool:
 
 
 def table_context(
-    prev: list[tuple[str, bool]], header_text: str, fact_list: list[XbrlFact], company: str
+    prev: list[tuple[str, bool]],
+    header_text: str,
+    fact_list: list[XbrlFact],
+    company: str,
 ):
     """Infer a table's title, units, and intro sentence from its surrounding text.
 
@@ -968,24 +1029,40 @@ def table_context(
     """
     cands = prev[-int(CONFIG["title_lookback"]) :][::-1]  # nearest first
     units = next(
-        (t if is_units_line(t) else m.group(0) for t, _ in cands if (m := UNITS_RE.search(t))), None
+        (
+            t if is_units_line(t) else m.group(0)
+            for t, _ in cands
+            if (m := UNITS_RE.search(t))
+        ),
+        None,
     )
     if not units and (m := UNITS_RE.search(header_text)):
         units = next(
-            (p for p in re.findall(r"\([^()]*\)", header_text) if UNITS_RE.search(p)), m.group(0)
+            (p for p in re.findall(r"\([^()]*\)", header_text) if UNITS_RE.search(p)),
+            m.group(0),
         )
     if not units:
-        scales = Counter(f.scale for f in fact_list if f.unit and f.unit.lower() == "usd")
+        scales = Counter(
+            f.scale for f in fact_list if f.unit and f.unit.lower() == "usd"
+        )
         units = SCALE_TO_UNITS.get(scales.most_common(1)[0][0]) if scales else None
     if not units:
-        scales = Counter(f.scale for f in fact_list if f.unit and f.unit.lower() == "shares")
+        scales = Counter(
+            f.scale for f in fact_list if f.unit and f.unit.lower() == "shares"
+        )
         scale = SCALE_TO_UNITS.get(scales.most_common(1)[0][0]) if scales else None
         units = f"shares {scale}" if scale else None
     usable = [
-        (t, b) for t, b in cands if not is_units_line(t) and norm_label(t) != norm_label(company)
+        (t, b)
+        for t, b in cands
+        if not is_units_line(t) and norm_label(t) != norm_label(company)
     ]
-    title = next((t for t, b in usable if b and len(t) <= CONFIG["heading_max_len"]), None)
-    before_title = usable[: next((i for i, (t, _) in enumerate(usable) if t == title), len(usable))]
+    title = next(
+        (t for t, b in usable if b and len(t) <= CONFIG["heading_max_len"]), None
+    )
+    before_title = usable[
+        : next((i for i, (t, _) in enumerate(usable) if t == title), len(usable))
+    ]
     intro = next(
         (t for t, b in before_title[:2] if not b and len(t) > 40), None
     )  # only text between title and table
@@ -995,10 +1072,16 @@ def table_context(
 def purity(groups: dict) -> float | None:
     """Fraction of items that fall in the dominant category per group, averaged across groups (a consistency score)."""
     total = sum(sum(c.values()) for c in groups.values())
-    return None if not total else sum(c.most_common(1)[0][1] for c in groups.values()) / total
+    return (
+        None
+        if not total
+        else sum(c.most_common(1)[0][1] for c in groups.values()) / total
+    )
 
 
-def validate(rows: list[Row], columns: list[Column], facts: dict, contexts: dict) -> dict:
+def validate(
+    rows: list[Row], columns: list[Column], facts: dict, contexts: dict
+) -> dict:
     """Cross-check the parsed table against its underlying XBRL facts.
 
     For every cell backed by a single numeric fact it checks that the parsed value matches
@@ -1031,7 +1114,11 @@ def validate(rows: list[Row], columns: list[Column], facts: dict, contexts: dict
                 continue
             n += 1
             # only numeric cells: ranges ("4.70-5.75%", 2 facts) and prose ("20 million vehicles delivered") are kept verbatim
-            if len(c.fact_ids) == 1 and f.shown is not None and c.ctype in ("NUMBER", "DASH"):
+            if (
+                len(c.fact_ids) == 1
+                and f.shown is not None
+                and c.ctype in ("NUMBER", "DASH")
+            ):
                 n_value += 1
                 if c.value is not None and any(
                     math.isclose(abs(c.value), abs(x), rel_tol=1e-9, abs_tol=1e-9)
@@ -1072,7 +1159,9 @@ def validate(rows: list[Row], columns: list[Column], facts: dict, contexts: dict
     }
 
 
-def score(kind, n_header, title, units, conflicts, n_cells, v, units_expected=True) -> dict:
+def score(
+    kind, n_header, title, units, conflicts, n_cells, v, units_expected=True
+) -> dict:
     """Compute a 0-1 confidence score for a parsed table, with human-readable reasons.
 
     Starts at 1.0 and subtracts penalties: a financial table missing a header (-0.3) or units
@@ -1124,7 +1213,9 @@ def score(kind, n_header, title, units, conflicts, n_cells, v, units_expected=Tr
         **v,
         "score": s,
         "accuracy_score": round(max(0.0, accuracy), 3),
-        "completeness_score": round(sum(map(bool, expected.values())) / len(expected), 3),
+        "completeness_score": round(
+            sum(map(bool, expected.values())) / len(expected), 3
+        ),
         "low_confidence": s < CONFIG["low_confidence"],
         "reasons": reasons,
     }
@@ -1163,7 +1254,9 @@ def to_markdown(t: Table) -> str:
             notes.append(r.label)
         elif r.row_type == "data":
             label = " > ".join(r.path).replace("|", "\\|")
-            lines.append("| " + " | ".join([label] + [fmt_value(c) for c in r.cells]) + " |")
+            lines.append(
+                "| " + " | ".join([label] + [fmt_value(c) for c in r.cells]) + " |"
+            )
     return "\n".join(lines + ([""] + [f"_Note: {n}_" for n in notes] if notes else []))
 
 
@@ -1194,7 +1287,9 @@ def parse_table(tag, table_id, prev_text, meta, facts, contexts, heading=None) -
     kind = classify(merged)
     if kind in ("layout", "toc"):
         return Table(table_id, kind)
-    if is_footnote_table(merged) or (kind == "textual" and sum(1 for r in merged if r) <= 2):
+    if is_footnote_table(merged) or (
+        kind == "textual" and sum(1 for r in merged if r) <= 2
+    ):
         # footnotes, and tiny text-only grids such as the exhibit-index header repeated on every
         # page, carry no tabular structure: keep them as plain text
         text = "\n".join(" ".join(c.text for c in r) for r in merged if r)
@@ -1211,12 +1306,18 @@ def parse_table(tag, table_id, prev_text, meta, facts, contexts, heading=None) -
         return Table(table_id, "layout")
     rows, conflicts = build_rows(data_rows, groups)
     if len(groups) == 1:
-        return Table(table_id, "text_block", rows=rows, markdown="\n".join(r.label for r in rows))
+        return Table(
+            table_id, "text_block", rows=rows, markdown="\n".join(r.label for r in rows)
+        )
     columns = [Column(n) for n in column_names(header_rows, groups)]
     v = validate(rows, columns, facts, contexts)
-    fact_list = [facts[f] for r in rows for c in r.cells for f in c.fact_ids if f in facts]
+    fact_list = [
+        facts[f] for r in rows for c in r.cells for f in c.fact_ids if f in facts
+    ]
     header_text = " ".join(c.text for r in header_rows for c in r)
-    title, units, intro = table_context(prev_text, header_text, fact_list, meta["company"])
+    title, units, intro = table_context(
+        prev_text, header_text, fact_list, meta["company"]
+    )
     title_source = "caption" if title else None
     if not title and heading and norm_label(heading) != norm_label(meta["company"]):
         title, title_source = heading, "heading"
@@ -1233,7 +1334,9 @@ def parse_table(tag, table_id, prev_text, meta, facts, contexts, heading=None) -
         columns,
         rows,
         v.get("period_axis"),
-        score(kind, n_header, title, units, conflicts, n_cells, v, units_expected=monetary),
+        score(
+            kind, n_header, title, units, conflicts, n_cells, v, units_expected=monetary
+        ),
     )
     t.quality["title_source"] = title_source
     t.markdown = to_markdown(t)
@@ -1263,7 +1366,9 @@ def parse_document(path: Path):
     facts = {f.id: f for f in map(parse_fact, soup.find_all("ix:nonfraction"))}
     removed = strip_noise(soup)
     blocks = list(iter_blocks(soup.body))
-    boilerplate = find_boilerplate([clean(b.get_text("")) for b in blocks if b.name != "table"])
+    boilerplate = find_boilerplate(
+        [clean(b.get_text("")) for b in blocks if b.name != "table"]
+    )
 
     doc = Document(**meta)
     part, section, section_title = "Front Matter", "Cover Page", "Cover Page"
@@ -1275,7 +1380,14 @@ def parse_document(path: Path):
     def add(etype, text=None, table=None):
         doc.elements.append(
             Element(
-                meta["doc_id"], len(doc.elements), etype, part, section, section_title, text, table
+                meta["doc_id"],
+                len(doc.elements),
+                etype,
+                part,
+                section,
+                section_title,
+                text,
+                table,
             )
         )
 
@@ -1299,7 +1411,9 @@ def parse_document(path: Path):
                     tt
                     for sep in (" ", "")
                     if t.kind in ("layout", "text_block")
-                    and detect_section(tt := clean(b.get_text(sep)), is_bold(b), allow_plain=True)
+                    and detect_section(
+                        tt := clean(b.get_text(sep)), is_bold(b), allow_plain=True
+                    )
                 ),
                 "",
             )
@@ -1320,7 +1434,9 @@ def parse_document(path: Path):
             removed["boilerplate_lines"] += 1
             continue
         sec = detect_section(text, bold, allow_plain=True)
-        if sec and not bold:  # plain-text headings must move forward, so cross-references can't
+        if (
+            sec and not bold
+        ):  # plain-text headings must move forward, so cross-references can't
             last = part_order if sec[0] == "part" else item_order
             if section_order(sec[0], sec[1]) <= last:
                 sec = None
@@ -1338,7 +1454,11 @@ def parse_document(path: Path):
         ):
             section_title, pending_title, etype = text, False, "heading"
         else:
-            etype = "heading" if bold and len(text) <= CONFIG["heading_max_len"] else "paragraph"
+            etype = (
+                "heading"
+                if bold and len(text) <= CONFIG["heading_max_len"]
+                else "paragraph"
+            )
         add(etype, text=text)
         prev_text.append((text, bold))
         just_opened = bool(sec and sec[0] == "item" and sec[2] is None)
@@ -1403,7 +1523,9 @@ def quality_rows(doc: Document) -> list[dict]:
 
 
 def parse_all(
-    raw_dir: Path | None = None, out_dir: Path | None = None, files: list[Path] | None = None
+    raw_dir: Path | None = None,
+    out_dir: Path | None = None,
+    files: list[Path] | None = None,
 ) -> list[Document]:
     """Parse and save every filing (or the given files), write the combined quality_report.csv, and return the documents."""
     settings = get_settings()
@@ -1415,9 +1537,13 @@ def parse_all(
 
     metadata = [doc_metadata(load(path), path) for path in paths]
     doc_ids = [meta["doc_id"] for meta in metadata]
-    duplicates = sorted(doc_id for doc_id, count in Counter(doc_ids).items() if count > 1)
+    duplicates = sorted(
+        doc_id for doc_id, count in Counter(doc_ids).items() if count > 1
+    )
     if duplicates:
-        raise ValueError(f"Duplicate document IDs in raw corpus: {', '.join(duplicates)}")
+        raise ValueError(
+            f"Duplicate document IDs in raw corpus: {', '.join(duplicates)}"
+        )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     docs, rows = [], []
@@ -1427,7 +1553,9 @@ def parse_all(
         docs.append(doc)
         rows += quality_rows(doc)
         types = Counter(e.type for e in doc.elements)
-        logger.info(f"{doc.doc_id}: {dict(types)} xbrl_facts={len(facts)} removed={dict(removed)}")
+        logger.info(
+            f"{doc.doc_id}: {dict(types)} xbrl_facts={len(facts)} removed={dict(removed)}"
+        )
     with open(out_dir / "quality_report.csv", "w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=QUALITY_COLUMNS)
         writer.writeheader()
@@ -1441,13 +1569,17 @@ def main() -> None:
         description="Parse 10-K Inline-XBRL HTML filings into elements.jsonl."
     )
     parser.add_argument(
-        "files", nargs="*", type=Path, help="HTML files (default: every *.html in --raw-dir)"
+        "files",
+        nargs="*",
+        type=Path,
+        help="HTML files (default: every *.html in --raw-dir)",
     )
     parser.add_argument("--raw-dir", type=Path, help="default: <data_dir>/raw")
     parser.add_argument("--out-dir", type=Path, help="default: <data_dir>/parsed")
     args = parser.parse_args()
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
     )
     parse_all(args.raw_dir, args.out_dir, args.files or None)
 

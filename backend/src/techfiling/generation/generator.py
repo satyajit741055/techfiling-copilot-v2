@@ -160,6 +160,7 @@ def generate(
         "question": question,
         "filing": filing,
         "meta": _meta(llm, attempt, prompt_version, len(chunks)),
+        "context": _sources(context, list(context.sources)),
         "llm_answer": attempt.answer,
         "failures": [f"parse: {e}" for e in attempt.errors] + decision.failures,
     }
@@ -176,7 +177,6 @@ def generate(
             **common,
             reason=decision.reason,
             message=refusal_message(decision.reason, filing),
-            sources_searched=_sources(context, list(context.sources)),
         )
     answer = attempt.answer
     if answer is None:  # unreachable: decide() refuses when parsing failed
@@ -239,6 +239,11 @@ def main() -> None:
     parser.add_argument(
         "--json", action="store_true", help="print the full result as JSON"
     )
+    parser.add_argument(
+        "--show-context",
+        action="store_true",
+        help="list every chunk the LLM was given (* = cited)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="info logs")
     args = parser.parse_args()
     logging.basicConfig(
@@ -264,14 +269,21 @@ def main() -> None:
         print(result.model_dump_json(indent=2))
         return
     meta = result.meta
+    cited = {s.alias for s in result.sources} if isinstance(result, Answered) else set()
     if isinstance(result, Answered):
         print(result.answer)
-        for s in result.sources:
-            print(
-                f"  [{s.alias}] {s.section} {s.section_title} (elements {s.element_orders})"
-            )
     else:
         print(f"[refused: {result.reason}] {result.message}")
+    shown = (
+        result.context
+        if args.show_context
+        else [s for s in result.context if s.alias in cited]
+    )
+    for s in shown:
+        mark = "*" if s.alias in cited else " "
+        print(
+            f"  {mark} [{s.alias}] {s.section} {s.section_title} (elements {s.element_orders})"
+        )
     for failure in result.failures:
         print(f"  ! {failure}")
     print(

@@ -98,19 +98,23 @@ class GenerationMeta(BaseModel):
 
 
 class _ResultBase(BaseModel):
-    """Fields shared by both outcomes. ``llm_answer`` and ``failures`` are for logs and eval only."""
+    """Fields shared by both outcomes. ``llm_answer`` and ``failures`` are for logs and eval only.
+
+    ``context`` is every chunk the LLM was given, in prompt order (S1..Sk): what the model saw.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     question: str
     filing: FilingRef
     meta: GenerationMeta
+    context: list[Source] = Field(default_factory=list)
     llm_answer: LLMAnswer | None = None
     failures: list[str] = Field(default_factory=list)
 
 
 class Answered(_ResultBase):
-    """A validated answer backed by at least one cited source."""
+    """A validated answer. ``sources`` are the cited chunks: a subset of ``context``."""
 
     status: Literal["answered"] = "answered"
     answer: str
@@ -124,7 +128,6 @@ class Refused(_ResultBase):
     status: Literal["refused"] = "refused"
     reason: RefusalReason
     message: str
-    sources_searched: list[Source] = Field(default_factory=list)
 
 
 GenerationResult = Annotated[Answered | Refused, Field(discriminator="status")]

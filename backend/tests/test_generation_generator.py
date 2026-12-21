@@ -99,6 +99,14 @@ def test_grounded_answer():
     assert result.meta.prompt_version == "v1"
 
 
+def test_answered_keeps_full_context_and_cited_subset():
+    result = generate("iPhone sales?", CHUNKS, llm=FakeLLM([GOOD]))
+    assert isinstance(result, Answered)
+    assert [s.alias for s in result.context] == ["S1", "S2"]
+    assert [s.alias for s in result.sources] == ["S1"]
+    assert result.context[1].chunk_id == "AAPL_10-K_2021_c0002"
+
+
 def test_invalid_citation_is_dropped_and_answer_kept():
     result = generate(
         "iPhone sales?", CHUNKS, llm=FakeLLM([reply("$191,973 million.", ["S1", "S9"])])
@@ -129,7 +137,7 @@ def test_unverified_answers_are_refused(llm_reply, failure):
     assert any(failure in f for f in result.failures)
     assert result.llm_answer is not None  # kept for logs and eval, never shown
     assert "AAPL 10-K for fiscal year 2021 (period ended 2021-09-25)" in result.message
-    assert [s.alias for s in result.sources_searched] == ["S1", "S2"]
+    assert [s.alias for s in result.context] == ["S1", "S2"]
 
 
 def test_model_says_insufficient_context():
@@ -163,6 +171,7 @@ def test_no_chunks_refuses_without_calling_the_llm():
     result = generate("anything", [], llm=llm, filing=filing)
     assert isinstance(result, Refused) and result.reason == "no_context"
     assert llm.calls == [] and result.meta.llm_calls == 0
+    assert result.context == []
     assert (
         result.message
         == "I found no passages in the AAPL 10-K for fiscal year 2021 related to this question."

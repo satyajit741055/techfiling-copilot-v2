@@ -15,16 +15,20 @@ uv run python eval/scripts/record_generation_eval.py                      # full
 uv run python eval/scripts/record_generation_eval.py --limit 5 --tag smoke
 uv run python eval/scripts/record_generation_eval.py --prompt-version v2 --tag prompt_v2
 uv run python eval/scripts/record_generation_eval.py --show eval/results/generation_results/jsonl/<file>.jsonl
+uv run python eval/scripts/record_generation_eval.py --compare <a>.jsonl <b>.jsonl   # headline + flipped cases
+uv run python eval/scripts/record_generation_eval.py --rescore <file>.jsonl          # after a validator change, no LLM
 ```
 
 | File | What |
 |---|---|
 | `golden/generation_contexts.jsonl` | Frozen contexts (built once; `--rebuild-contexts`; refused if golden or context_k changed) |
 | `scripts/generation_metrics.py` | Pure scoring: per-case scores, `{value, n}` aggregates |
-| `scripts/record_generation_eval.py` | Runner: contexts, generate, score, write, `--show` |
+| `scripts/record_generation_eval.py` | Runner: contexts, generate, score, write, `--show`, `--compare`, `--rescore` |
 | `results/generation_results/jsonl/<date>_1.3_isolated[_tag].jsonl` | One `summary` line + one self-contained `case` line per (record, variant) |
+| `results/generation_results/jsonl/<...>_rescored.jsonl` | Same run re-scored with the current validator (`rescored` block names the code version) |
 | `results/generation_results/summary/<...>.summary.json` | `headline`, `overall`, `by_variant`, `by_category` |
 | `results/generation_results/summary/<...>.review.md` | 15 cases for the manual read |
+| `results/generation_results/generation_experiments.md` | Experiment log: one change per entry, verdicts |
 
 Reading the report: `headline` holds the numbers to quote (numeric correctness and false refusals on
 `gold_distractors`, hallucination on `no_gold`, citation recall, the `gold` ceiling). `overall` pools

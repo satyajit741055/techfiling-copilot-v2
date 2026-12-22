@@ -109,7 +109,7 @@ class Settings(BaseSettings):
         default=5, ge=1, description="Retrieved chunks given to the LLM, best first"
     )
     prompt_version: str = Field(
-        default="v1", description="System prompt version (generation/prompts.py)"
+        default="v2", description="System prompt version (generation/prompts.py)"
     )
     llm_provider: LLMProvider = Field(
         default="ollama", description="Chat model backend for generation"

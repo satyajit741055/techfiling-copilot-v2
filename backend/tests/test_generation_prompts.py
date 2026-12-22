@@ -15,7 +15,7 @@ from techfiling.retrieval.models import RetrievedChunk
 
 # Rendered prompts that have eval results. Editing one of them (or an LLMAnswer field
 # description, which is part of the prompt) fails this test: add a new version instead.
-FROZEN = {"v1": "4ac0496164342a53"}
+FROZEN = {"v1": "4ac0496164342a53", "v2": "0147409cc95159a5", "v3": "86e7966e3c0a0f7c"}
 
 CHUNK = RetrievedChunk(
     chunk_id="AAPL_10-K_2024_c0001",

@@ -136,3 +136,23 @@ def test_when_the_top_k_is_all_copies_a_redundant_copy_makes_room():
     ]
     # top 3 are all copies of fact A; the lowest-ranked copy makes room for fact B
     assert ids(gd) == ["c0001", "c0002", "c0003"]
+
+
+def test_case_ok_rewards_correct_answers_and_correct_refusals():
+    from record_generation_eval import case_ok
+
+    def case(should_answer: bool, answered: bool, numeric_correct: bool | None) -> dict:
+        return {
+            "scores": {
+                "should_answer": should_answer,
+                "answered": answered,
+                "numeric_correct": numeric_correct,
+            }
+        }
+
+    assert case_ok(case(True, True, None))  # narrative answered
+    assert case_ok(case(True, True, True))
+    assert not case_ok(case(True, True, False))  # wrong number
+    assert not case_ok(case(True, False, None))  # false refusal
+    assert case_ok(case(False, False, None))  # correct refusal
+    assert not case_ok(case(False, True, None))  # hallucination

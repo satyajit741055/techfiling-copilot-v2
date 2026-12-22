@@ -4,7 +4,13 @@ from datetime import date
 import pytest
 from fakes import FakeLLM
 
-from techfiling.generation.generator import answer_single_filing, decide, generate
+from techfiling.generation.context import build_context
+from techfiling.generation.generator import (
+    answer_single_filing,
+    decide,
+    finalize,
+    generate,
+)
 from techfiling.generation.models import (
     Answered,
     FilingRef,
@@ -12,6 +18,7 @@ from techfiling.generation.models import (
     Refused,
     generation_result_adapter,
 )
+from techfiling.generation.prompts import PROMPT_VERSION
 from techfiling.model_runtime.types import LLMError
 from techfiling.retrieval.models import RetrievalFilter, RetrievedChunk
 
@@ -96,7 +103,7 @@ def test_grounded_answer():
         result.meta.llm_calls,
         result.meta.context_chunks,
     ) == ("fake", 1, 2)
-    assert result.meta.prompt_version == "v1"
+    assert result.meta.prompt_version == PROMPT_VERSION
 
 
 def test_answered_keeps_full_context_and_cited_subset():
@@ -240,3 +247,24 @@ def test_answer_single_filing_with_nothing_retrieved():
     )
     assert isinstance(result, Refused) and result.reason == "no_context"
     assert result.filing == FilingRef(ticker="AAPL", fiscal_year=2031, period_end=None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        GOOD,
+        reply("It was $999 million.", ["S1"]),
+        reply("Not stated.", [], "insufficient_context"),
+    ],
+    ids=["answered", "unverified", "model_refusal"],
+)
+def test_finalize_replays_generate_exactly(text):
+    result = generate("iPhone sales?", CHUNKS, llm=FakeLLM([text]))
+    replayed = finalize(
+        result.question,
+        result.filing,
+        build_context(CHUNKS),
+        result.llm_answer,
+        meta=result.meta,
+    )
+    assert replayed == result

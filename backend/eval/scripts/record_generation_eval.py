@@ -26,6 +26,8 @@ Usage (from backend/; Ollama running; Qdrant only for the first run):
     uv run python eval/scripts/record_generation_eval.py --limit 5 --tag smoke
     uv run python eval/scripts/record_generation_eval.py
     uv run python eval/scripts/record_generation_eval.py --show eval/results/generation_results/jsonl/<file>.jsonl
+    uv run python eval/scripts/record_generation_eval.py --compare <a>.jsonl <b>.jsonl
+    uv run python eval/scripts/record_generation_eval.py --rescore <file>.jsonl   # after a validator change
 """
 
 from __future__ import annotations
@@ -55,8 +57,13 @@ from golden import (
 from record_parse_eval import RESULTS_DIR, git_state
 from retrieval_metrics import matching_items
 from techfiling.core.config import get_settings
-from techfiling.generation.generator import generate
-from techfiling.generation.models import Answered, FilingRef
+from techfiling.generation.context import build_context
+from techfiling.generation.generator import finalize, generate
+from techfiling.generation.models import (
+    Answered,
+    FilingRef,
+    generation_result_adapter,
+)
 from techfiling.model_runtime.factory import create_llm
 from techfiling.model_runtime.types import LLMError
 from techfiling.retrieval.models import RetrievalFilter, RetrievedChunk
@@ -414,6 +421,146 @@ def show(jsonl: Path) -> int:
     return 0
 
 
+def rescore(jsonl: Path, contexts_path: Path, golden: Path) -> int:
+    """Replay validation + policy (``finalize``) on the saved LLM answers with the current code, and
+    write ``<stem>_rescored``: a validator or policy change is measured without calling the LLM.
+    Unparsed replies (no saved answer) are kept as they were: parsing can't be replayed without the
+    raw text."""
+    lines = [
+        json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines()
+    ]
+    run = {
+        k: v
+        for k, v in lines[0].items()
+        if k not in ("kind", "headline", "overall", "by_variant", "by_category")
+    }
+    if run["contexts_sha256"] != sha16(contexts_path):
+        raise SystemExit(f"{jsonl.name} was run on other contexts than {contexts_path}")
+    _, contexts = load_contexts(contexts_path, golden, run["context_k"])
+    records = {r.id: r for r in load_goldens(golden)}
+
+    out_lines, rows, changed = [], [], []
+    for case in (c for c in lines if c["kind"] == "case"):
+        record, ctx = records[case["id"]], contexts[(case["id"], case["variant"])]
+        saved = generation_result_adapter.validate_python(case["result"])
+        result = saved
+        if saved.llm_answer is not None:
+            result = finalize(
+                saved.question,
+                saved.filing,
+                build_context(ctx.chunks[: run["context_k"]]),
+                saved.llm_answer,
+                meta=saved.meta,
+                parse_failures=[f for f in saved.failures if f.startswith("parse: ")],
+            )
+        if result.status != saved.status or getattr(result, "reason", None) != getattr(
+            saved, "reason", None
+        ):
+            changed.append(
+                (case["id"], case["variant"], _outcome(saved), _outcome(result))
+            )
+        score = score_case(record, result, should_answer=SHOULD_ANSWER[ctx.variant])
+        rows.append((record.category, ctx.variant, score))
+        out_lines.append(case_line(record, ctx, result, score))
+    out_lines += [c for c in lines if c["kind"] == "error"]
+
+    summary = report(rows)
+    run["rescored"] = {
+        "date": date.today().isoformat(),
+        "from": jsonl.name,
+        **git_state(),
+    }
+    run["golden_sha256"] = sha16(golden)
+    print(
+        f"{jsonl.name} rescored | prompt {run['prompt_version']} | {len(changed)} outcomes changed"
+    )
+    for key in changed:
+        print(f"  {key[0]} {key[1]:16} {key[2]} -> {key[3]}")
+    print_report(summary)
+    stem = f"{jsonl.stem}_rescored"
+    out = jsonl.parent / f"{stem}.jsonl"
+    out.write_text(
+        "".join(
+            json.dumps(line, ensure_ascii=False) + "\n"
+            for line in [{"kind": "summary", **run, **summary}, *out_lines]
+        ),
+        encoding="utf-8",
+    )
+    (jsonl.parent.parent / "summary" / f"{stem}.summary.json").write_text(
+        json.dumps({**run, **summary}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    print(f"\nWrote {out}")
+    return 0
+
+
+def _outcome(result) -> str:
+    return "answered" if isinstance(result, Answered) else f"refused:{result.reason}"
+
+
+def _load_run(jsonl: Path) -> tuple[dict, dict[tuple[str, str], dict]]:
+    lines = [
+        json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines()
+    ]
+    cases = {(c["id"], c["variant"]): c for c in lines if c["kind"] == "case"}
+    rows = [
+        (c["category"], c["variant"], CaseScore.model_validate(c["scores"]))
+        for c in cases.values()
+    ]
+    # Recomputed from the saved scores, so files written before a report change still compare.
+    return {**lines[0], **report(rows)}, cases
+
+
+def case_ok(case: dict) -> bool:
+    """Good outcome: answerable -> answered (and numerically correct where values exist);
+    not answerable -> refused."""
+    s = case["scores"]
+    if not s["should_answer"]:
+        return not s["answered"]
+    return s["answered"] and s["numeric_correct"] is not False
+
+
+def _said(case: dict) -> str:
+    r = case["result"]
+    text = r.get("answer") or f"[refused: {r.get('reason')}]"
+    return " ".join(text.split())[:150]
+
+
+def compare(a_path: Path, b_path: Path) -> int:
+    """Headline side by side, then every case whose outcome flipped between two runs."""
+    a_run, a = _load_run(a_path)
+    b_run, b = _load_run(b_path)
+    if a_run.get("contexts_sha256") != b_run.get("contexts_sha256"):
+        print("WARNING: different contexts; the runs did not see the same input")
+    print(f"A = {a_path.name} (prompt {a_run['prompt_version']}, {a_run['model']})")
+    print(f"B = {b_path.name} (prompt {b_run['prompt_version']}, {b_run['model']})\n")
+    print(f"{'headline':30}{'A':>16}{'B':>16}{'B - A':>9}")
+    for name in a_run["headline"]:
+        ma, mb = a_run["headline"][name], b_run["headline"].get(name)
+        delta = (
+            f"{mb['value'] - ma['value']:+.3f}"
+            if mb and ma["value"] is not None and mb["value"] is not None
+            else ""
+        )
+        print(f"{name:30}{_cell(ma):>16}{_cell(mb) if mb else '-':>16}{delta:>9}")
+
+    shared = sorted(set(a) & set(b))
+    fixed = [k for k in shared if not case_ok(a[k]) and case_ok(b[k])]
+    broken = [k for k in shared if case_ok(a[k]) and not case_ok(b[k])]
+    print(
+        f"\n{len(shared)} shared cases: {len(fixed)} fixed, {len(broken)} newly broken"
+    )
+    for title, keys in (
+        ("Fixed (A bad -> B good)", fixed),
+        ("Broken (A good -> B bad)", broken),
+    ):
+        print(f"\n{title}")
+        for key in keys:
+            print(f"  {key[0]} {key[1]:16} A: {_said(a[key])}")
+            print(f"  {'':4} {'':16} B: {_said(b[key])}")
+    return 0
+
+
 def review_sample(lines: list[dict], seed: int = 1) -> list[dict]:
     """15 cases for the manual read: 5 numeric, 5 narrative (gold_distractors), 5 no_gold."""
     rng = random.Random(seed)
@@ -479,10 +626,27 @@ def main() -> int:
         metavar="RESULTS_JSONL",
         help="re-print the report of a saved run (and rewrite its summary), no LLM",
     )
+    ap.add_argument(
+        "--compare",
+        nargs=2,
+        type=Path,
+        metavar=("A_JSONL", "B_JSONL"),
+        help="headline side by side + every case that flipped between two runs, no LLM",
+    )
+    ap.add_argument(
+        "--rescore",
+        type=Path,
+        metavar="RESULTS_JSONL",
+        help="replay validation + policy on the saved answers with the current code, no LLM",
+    )
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
     if args.show:
         return show(args.show)
+    if args.compare:
+        return compare(*args.compare)
+    if args.rescore:
+        return rescore(args.rescore, args.contexts, args.golden)
 
     records = eval_records(load_goldens(args.golden))
     if args.rebuild_contexts or not args.contexts.exists():
@@ -543,10 +707,7 @@ def main() -> int:
         score = score_case(record, result, should_answer=SHOULD_ANSWER[ctx.variant])
         scored.append((record.category, ctx.variant, score))
         lines.append(case_line(record, ctx, result, score))
-        outcome = (
-            "answered" if isinstance(result, Answered) else f"refused:{result.reason}"
-        )
-        print(f"  [{n}/{len(todo)}] {record.id} {ctx.variant:16} {outcome}")
+        print(f"  [{n}/{len(todo)}] {record.id} {ctx.variant:16} {_outcome(result)}")
 
     summary = report(scored)
     run = {

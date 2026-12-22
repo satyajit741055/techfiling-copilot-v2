@@ -1,6 +1,7 @@
 """Grounded answer generation: the entry points used by the API, the eval and the Phase 2 agent.
 
     generate(question, chunks, *, llm)                       fixed chunks (isolated eval)
+    finalize(question, filing, context, answer, *, meta)     validation + policy only (eval replay)
     answer_single_filing(question, ticker, year, *, ...)     retrieval + generate, nothing else
 
 ``decide`` is the policy: it turns the parse outcome and the validator's facts into ``Answered`` or
@@ -153,23 +154,43 @@ def generate(
     attempt = request_answer(
         llm, build_messages(question, context, version=prompt_version)
     )
-    verification = verify(attempt.answer, context) if attempt.answer else None
-    decision = decide(attempt.answer, verification)
+    return finalize(
+        question,
+        filing,
+        context,
+        attempt.answer,
+        meta=_meta(llm, attempt, prompt_version, len(chunks)),
+        parse_failures=[f"parse: {e}" for e in attempt.errors],
+    )
 
+
+def finalize(
+    question: str,
+    filing: FilingRef,
+    context: Context,
+    answer: LLMAnswer | None,
+    *,
+    meta: GenerationMeta,
+    parse_failures: Sequence[str] = (),
+) -> GenerationResult:
+    """Validate a parsed answer and apply the policy. Deterministic, so the eval can replay it on
+    saved answers after a validator change, without calling the LLM."""
+    verification = verify(answer, context) if answer else None
+    decision = decide(answer, verification)
     common = {
         "question": question,
         "filing": filing,
-        "meta": _meta(llm, attempt, prompt_version, len(chunks)),
+        "meta": meta,
         "context": _sources(context, list(context.sources)),
-        "llm_answer": attempt.answer,
-        "failures": [f"parse: {e}" for e in attempt.errors] + decision.failures,
+        "llm_answer": answer,
+        "failures": [*parse_failures, *decision.failures],
     }
     logger.info(
         "%s for %s FY%s: calls=%d failures=%d",
         decision.reason or "Answered",
         filing.ticker,
         filing.fiscal_year,
-        len(attempt.responses),
+        meta.llm_calls,
         len(common["failures"]),
     )
     if decision.reason is not None:
@@ -178,7 +199,6 @@ def generate(
             reason=decision.reason,
             message=refusal_message(decision.reason, filing),
         )
-    answer = attempt.answer
     if answer is None:  # unreachable: decide() refuses when parsing failed
         raise RuntimeError("decide() answered without a parsed answer")
     return Answered(

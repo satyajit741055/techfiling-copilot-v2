@@ -61,6 +61,15 @@ NEGATIVE: dict[str, Any] = {
 }
 
 
+IPHONE_VALUE: dict[str, Any] = {
+    "label": "iPhone net sales",
+    "value": "191,973",
+    "scale": "million",
+    "unit": "USD",
+    "period": "FY2021",
+}
+
+
 def with_(base: dict[str, Any], **changes: Any) -> dict[str, Any]:
     record = copy.deepcopy(base)
     record.update(changes)
@@ -74,7 +83,26 @@ def test_real_golden_file_loads() -> None:
 
 
 @pytest.mark.parametrize(
-    "record", [SINGLE_DOC, GROUPED, NEGATIVE], ids=["single", "grouped", "negative"]
+    "record",
+    [
+        SINGLE_DOC,
+        GROUPED,
+        NEGATIVE,
+        with_(SINGLE_DOC, expected_values=[IPHONE_VALUE]),
+        with_(
+            SINGLE_DOC,
+            expected_values=[
+                {**IPHONE_VALUE, "value": "16.2", "scale": None, "unit": "%"},
+                {
+                    **IPHONE_VALUE,
+                    "value": "2.24",
+                    "scale": None,
+                    "unit": "USD per share",
+                },
+            ],
+        ),
+    ],
+    ids=["single", "grouped", "negative", "with-value", "percent-and-per-share"],
 )
 def test_valid_records_pass(record: dict[str, Any]) -> None:
     GoldenRecord.model_validate_json(json.dumps(record))
@@ -146,6 +174,23 @@ def test_valid_records_pass(record: dict[str, Any]) -> None:
         ),
         (with_(GROUPED, groups=["2021", "2025"]), "ints for fiscal_year"),
         (with_(GROUPED, groups=None), "needs group_limit"),
+        (with_(NEGATIVE, expected_values=[IPHONE_VALUE]), "no expected_values"),
+        (
+            with_(SINGLE_DOC, expected_values=[{**IPHONE_VALUE, "value": "$191,973"}]),
+            "String should match pattern",
+        ),
+        (
+            with_(SINGLE_DOC, expected_values=[{**IPHONE_VALUE, "value": "191973,0"}]),
+            "String should match pattern",
+        ),
+        (
+            with_(SINGLE_DOC, expected_values=[{**IPHONE_VALUE, "unit": "%"}]),
+            "a percentage has no scale",
+        ),
+        (
+            with_(SINGLE_DOC, expected_values=[{**IPHONE_VALUE, "unit": "dollars"}]),
+            "unit",
+        ),
     ],
     ids=[
         "unknown-field",
@@ -162,6 +207,11 @@ def test_valid_records_pass(record: dict[str, Any]) -> None:
         "group-field-in-filters",
         "year-groups-as-strings",
         "discovery-without-limit",
+        "negative-with-values",
+        "value-with-currency",
+        "value-malformed",
+        "percent-with-scale",
+        "unknown-unit",
     ],
 )
 def test_invalid_records_fail(record: dict[str, Any], error: str) -> None:
@@ -169,6 +219,11 @@ def test_invalid_records_fail(record: dict[str, Any], error: str) -> None:
         ValidationError, match=error.replace("[", r"\[").replace("]", r"\]")
     ):
         GoldenRecord.model_validate_json(json.dumps(record))
+
+
+def test_answerable_follows_scope_type() -> None:
+    assert GoldenRecord.model_validate_json(json.dumps(SINGLE_DOC)).answerable
+    assert not GoldenRecord.model_validate_json(json.dumps(NEGATIVE)).answerable
 
 
 def test_load_reports_every_problem_with_line_numbers(tmp_path: Path) -> None:

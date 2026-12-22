@@ -17,7 +17,7 @@ How the eval works: `backend/eval/README.md`.
 | Dense | `BAAI/bge-base-en-v1.5`, 768-d, cosine, query prefix |
 | Sparse | fastembed `Qdrant/bm25` on `embed_text` (breadcrumb + text), `avg_len` 87.99, Qdrant IDF |
 | Fusion | Qdrant RRF (default k=2), deterministic tie-break (E4) |
-| Golden | `golden_retriever.jsonl`, 105 records: 99 scored, 6 negatives run but not scored |
+| Golden | `golden_retriever.jsonl` (since renamed `golden.jsonl`), 105 records: 99 scored, 6 negatives run but not scored |
 | Hardware | Laptop GPU (NVIDIA RTX PRO 2000), Qdrant 1.20 in Podman |
 | Code | base commit `c5768d8` plus the uncommitted 1.2 work (`git_dirty: true` in every file) |
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import sys
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -28,8 +29,15 @@ from pydantic import (
     model_validator,
 )
 
+from techfiling.generation.validation import (
+    SCALES,
+    MatchKind,
+    NumberMention,
+    match_number,
+)
+
 GOLDEN_DIR = Path(__file__).resolve().parents[1] / "golden"
-DEFAULT_GOLDEN = GOLDEN_DIR / "golden_retriever.jsonl"
+DEFAULT_GOLDEN = GOLDEN_DIR / "golden.jsonl"
 
 ScopeType = Literal[
     "single_doc",
@@ -51,6 +59,8 @@ Category = Literal[
 ]
 Difficulty = Literal["easy", "medium", "hard"]
 GroupBy = Literal["ticker", "fiscal_year", "doc_id"]
+ScaleWord = Literal["thousand", "million", "billion"]
+ValueUnit = Literal["USD", "USD per share", "RMB", "%", "shares", "count"]
 
 DocId = Annotated[str, StringConstraints(pattern=r"^[A-Z]+_10-K_\d{4}$")]
 Ticker = Annotated[str, StringConstraints(pattern=r"^[A-Z]+$")]
@@ -60,6 +70,8 @@ SINGLE_FILING: set[str] = {"single_doc", "open_corpus"}
 MAX_GROUPS = 6
 MIN_NEGATIVE_TERMS = 4
 MIN_EVIDENCE_WORDS = 4
+# Digits as printed in the filing: "191,973", "16.2", "2.24". No sign, currency or scale word.
+NUMBER_TEXT = r"^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$"
 
 
 def ticker_of(doc_id: str) -> str:
@@ -140,6 +152,42 @@ class RelevantItem(_Strict):
         return self
 
 
+class ExpectedValue(_Strict):
+    """One number a correct answer must contain, copied from a cited element.
+
+    ``value`` is the digits as printed (absolute: a loss of ``(1,362)`` is ``"1,362"``, the label says
+    "loss"). ``scale`` is the word the source uses or its table units imply (``None`` if neither).
+    """
+
+    label: str = Field(min_length=1)
+    value: Annotated[str, StringConstraints(pattern=NUMBER_TEXT)]
+    scale: ScaleWord | None
+    unit: ValueUnit
+    period: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.unit == "%" and self.scale is not None:
+            raise ValueError("a percentage has no scale")
+        return self
+
+
+def expected_mention(value: ExpectedValue) -> NumberMention:
+    return NumberMention(
+        text=value.value,
+        digits=Decimal(value.value.replace(",", "")),
+        scale=SCALES[value.scale] if value.scale else None,
+        percent=value.unit == "%",
+    )
+
+
+def same_value(a: NumberMention, b: NumberMention) -> MatchKind | None:
+    """Equal numbers, at the precision of the less precise one ("$18.8 billion" = 18,761 million)."""
+    if a.percent != b.percent:
+        return None
+    return match_number(a, b) or match_number(b, a)
+
+
 class GoldenRecord(_Strict):
     id: Annotated[str, StringConstraints(pattern=r"^q\d{3}$")]
     query: str = Field(min_length=1)
@@ -149,6 +197,7 @@ class GoldenRecord(_Strict):
     difficulty: Difficulty
     expected_answer: str = Field(min_length=1)
     relevant: list[RelevantItem]
+    expected_values: list[ExpectedValue] = Field(default_factory=list)
     filters: Filters | None = None
     group_by: GroupBy | None = None
     groups: list[int] | list[str] | None = None
@@ -159,6 +208,11 @@ class GoldenRecord(_Strict):
     @property
     def is_negative(self) -> bool:
         return self.scope_type == "negative"
+
+    @property
+    def answerable(self) -> bool:
+        """The answer is in the filings (every non-negative record)."""
+        return not self.is_negative
 
     @property
     def doc_ids(self) -> set[str]:
@@ -193,6 +247,8 @@ class GoldenRecord(_Strict):
     def _check_negative(self) -> None:
         if self.relevant:
             raise ValueError("negative record must have no relevant items")
+        if self.expected_values:
+            raise ValueError("negative record must have no expected_values")
         if len(self.negative_search_terms or []) < MIN_NEGATIVE_TERMS:
             raise ValueError(
                 f"negative record needs >= {MIN_NEGATIVE_TERMS} negative_search_terms"
@@ -320,6 +376,11 @@ def main() -> int:
         counts = Counter(getattr(r, field) for r in records)
         print(f"  {field}: " + ", ".join(f"{k} {v}" for k, v in counts.most_common()))
     print(f"  relevant items: {sum(len(r.relevant) for r in records)}")
+    with_values = [r for r in records if r.expected_values]
+    print(
+        f"  expected_values: {sum(len(r.expected_values) for r in with_values)}"
+        f" in {len(with_values)} records"
+    )
     return 0
 
 

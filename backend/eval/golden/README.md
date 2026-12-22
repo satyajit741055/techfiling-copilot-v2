@@ -6,10 +6,37 @@ Reading notes on the golden datasets.
 
 | File | What | Records | Used by |
 |---|---|---|---|
-| `golden_retriever.jsonl` | Retrieval goldens over all 15 filings | 105 | 1.2 retrieval eval; `expected_answer` reused for 1.3 / end to end |
+| `golden.jsonl` | The golden set over all 15 filings (named `golden_retriever.jsonl` until 1.3) | 105 | 1.2 retrieval eval; 1.3 isolated generation and full-pipeline evals |
 
 Schema + loader: `eval/scripts/golden.py` (`GoldenRecord`, `load_goldens`).
 Check it loads: `uv run python eval/scripts/golden.py` (from `backend/`).
+
+## `expected_values` (added in 1.3)
+
+The numbers a correct answer must contain, for code-scored numeric correctness. 76 values in 30 records.
+
+```json
+"expected_values": [{"label": "iPhone net sales", "value": "191,973", "scale": "million", "unit": "USD", "period": "FY2021"}]
+```
+
+- **Which records:** single-filing records whose question explicitly asks for amounts (all `exact_numeric`
+  and `table_structure`, plus other categories that ask "how much"). "Why / what drove" questions get none,
+  even when their expected answer quotes figures; narrative answers are scored by the judge.
+- **Which values:** only what the question asks for. Supporting figures, dates, identifiers (`ASC 606`,
+  `Office 365`) and amounts written as words are left out.
+- **Form:** `value` is the digits as printed (absolute; a loss of `(1,362)` is `"1,362"`, the label says
+  "loss"); `scale` is the source's word or its table units; `unit` is one of `USD`, `USD per share`, `RMB`,
+  `%`, `shares`, `count`. Matching uses the precision of the less precise side, so `$18.8 billion` and
+  `$18,761 million` are the same value, while a `thousand`/`million` slip is not.
+- **How it was labelled:** one record at a time with `eval/scripts/expected_values.py`: `show <id>` prints
+  the record's grade-3/2 elements from `data/parsed/` (tables as rows x columns with units); values were
+  copied from that output; `set <id> '<json>'` writes the line only if every value is found in a cited
+  element and in `expected_answer`, and prints the row/column or sentence it was found in.
+- **Checked by** `check_golden_labels.py` (every value located in a grade-3/2 element and in the
+  expected answer; currently 76/76).
+- **Judgement calls to review:** q009 (shares and dollars both required), q054 (revenue and cost effects,
+  not the $79 million net), q059 / q070 (start and end balances, not every roll-forward line); skipped:
+  q055 (RMB obligations only in a grade-2 element of a narrative question), q013 (lease term in years).
 
 ## How it was built
 

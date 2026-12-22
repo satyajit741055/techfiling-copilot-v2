@@ -2,10 +2,38 @@
 
 How the evals in this folder work. Golden data and labelling rules: `golden/README.md`.
 
+## Generation eval, isolated (step 1.3)
+
+The generator on frozen contexts: `golden.jsonl` single_doc records x 3 variants (`gold`,
+`gold_distractors`, `no_gold`) + negatives scoped to one filing = 211 cases. Design and metric
+definitions: `docs/notes/1.3_eval_strategy.md`.
+
+```powershell
+# from backend/; Ollama running; Qdrant only when the contexts are (re)built
+uv run python eval/scripts/record_generation_eval.py --dry-run           # build/check contexts, no LLM
+uv run python eval/scripts/record_generation_eval.py                      # full run
+uv run python eval/scripts/record_generation_eval.py --limit 5 --tag smoke
+uv run python eval/scripts/record_generation_eval.py --prompt-version v2 --tag prompt_v2
+uv run python eval/scripts/record_generation_eval.py --show eval/results/generation_results/jsonl/<file>.jsonl
+```
+
+| File | What |
+|---|---|
+| `golden/generation_contexts.jsonl` | Frozen contexts (built once; `--rebuild-contexts`; refused if golden or context_k changed) |
+| `scripts/generation_metrics.py` | Pure scoring: per-case scores, `{value, n}` aggregates |
+| `scripts/record_generation_eval.py` | Runner: contexts, generate, score, write, `--show` |
+| `results/generation_results/jsonl/<date>_1.3_isolated[_tag].jsonl` | One `summary` line + one self-contained `case` line per (record, variant) |
+| `results/generation_results/summary/<...>.summary.json` | `headline`, `overall`, `by_variant`, `by_category` |
+| `results/generation_results/summary/<...>.review.md` | 15 cases for the manual read |
+
+Reading the report: `headline` holds the numbers to quote (numeric correctness and false refusals on
+`gold_distractors`, hallucination on `no_gold`, citation recall, the `gold` ceiling). `overall` pools
+every case; each metric counts only the cases it applies to, and its `n` says how many.
+
 ## Retrieval eval (step 1.2)
 
 Scores each retrieval mode (`dense`, `sparse`, `hybrid`, `hybrid_rerank`) on
-`golden/golden_retriever.jsonl` (105 records: 99 scored, 6 negatives run but not scored).
+`golden/golden.jsonl` (105 records: 99 scored, 6 negatives run but not scored).
 
 ```powershell
 # from backend/, alias pointing at a dense + BM25 collection

@@ -14,7 +14,14 @@ for the model.
 from datetime import date
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationInfo,
+    field_validator,
+)
 
 from techfiling.retrieval.models import RetrievedChunk
 
@@ -43,6 +50,14 @@ class LLMAnswer(BaseModel):
         description="The answer as a complete sentence, with units, using only the cited sources. "
         "If insufficient_context, say what is missing."
     )
+
+    @field_validator("answer", mode="before")
+    @classmethod
+    def _null_refusal_text(cls, value: object, info: ValidationInfo) -> object:
+        """A refusal with ``"answer": null`` is still a refusal; the text is never shown."""
+        if value is None and info.data.get("status") == "insufficient_context":
+            return ""
+        return value
 
 
 class FilingRef(BaseModel):

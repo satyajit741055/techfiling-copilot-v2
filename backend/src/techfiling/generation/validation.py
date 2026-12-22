@@ -8,8 +8,8 @@ Numbers in the answer are matched against the text of the *cited* chunks:
               if both sides have a known scale, the scales must agree (catches thousand/million slips).
     rescaled: value x scale equals source value x source scale, within the rounding of the answer's
               last digit (``$191.97 billion`` = ``191,973`` in a table "in millions").
-Skipped: years (bare 1900-2099), numbers glued to letters (``10-K``, ``S1``, ``COVID-19``) and
-footnote markers (``(1)``). ``calculation`` is display only and never checked.
+Skipped: years (bare 1900-2099), days after a month name (``December 31``), numbers glued to letters
+(``10-K``, ``S1``, ``COVID-19``) and footnote markers (``(1)``). ``calculation`` is display only and never checked.
 """
 
 import re
@@ -43,6 +43,11 @@ NUMBER = re.compile(
     re.VERBOSE | re.IGNORECASE,
 )
 REFERENCE = re.compile(r"\b(?:item|note|part|exhibit)\s$", re.IGNORECASE)
+# Case-sensitive, so the verb "may" is not a month.
+MONTH = re.compile(
+    r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December"
+    r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s$"
+)
 
 
 @dataclass(frozen=True)
@@ -119,6 +124,8 @@ def _is_skipped(text: str, match: re.Match[str]) -> bool:
     )
     if plain and match["open"] and match["close"] and len(match["int"]) <= 2:
         return True  # footnote marker "(1)"
+    if plain and len(match["int"]) <= 2 and MONTH.search(before):
+        return True  # day of a date: "December 31"
     return (
         plain and len(match["int"]) == 4 and 1900 <= int(match["int"]) <= 2099
     )  # a year

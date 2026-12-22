@@ -68,6 +68,9 @@ def answer(text: str, citations: list[str]) -> LLMAnswer:
         ("Per the 10-K, Item 7 and Note 4, see S1 (1).", []),
         ("COVID-19 hit Q4 and capacity grew 2.5x.", []),
         ("They sold 2,021 units.", ["2021"]),
+        ("As of December 31, 2023, cash was $5 billion.", ["5"]),
+        ("Years ended Sept. 24 and June 30; 31 stores.", ["31"]),
+        ("Prices may 5 times exceed it.", ["5"]),
     ],
     ids=[
         "currency_scale",
@@ -79,6 +82,9 @@ def answer(text: str, citations: list[str]) -> LLMAnswer:
         "references_ids_footnote",
         "glued",
         "comma_not_a_year",
+        "day_of_month",
+        "abbreviated_month_but_not_bare_day",
+        "lowercase_may_is_a_verb_number_kept",
     ],
 )
 def test_find_numbers(text, expected):

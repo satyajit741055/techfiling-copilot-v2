@@ -123,3 +123,16 @@ def test_no_repairs_means_one_call():
 def test_backend_errors_propagate():
     with pytest.raises(LLMError):
         request_answer(FakeLLM([LLMError("down")]), MESSAGES)
+
+
+def test_null_answer_on_a_refusal_is_a_refusal():
+    text = '{"citations": [], "status": "insufficient_context", "calculation": null, "answer": null}'
+    parsed = parse_answer(text)
+    assert parsed.status == "insufficient_context" and parsed.answer == ""
+
+
+def test_null_answer_on_an_answer_is_still_a_shape_error():
+    text = '{"citations": ["S1"], "status": "answered", "calculation": null, "answer": null}'
+    with pytest.raises(ParseError) as info:
+        parse_answer(text)
+    assert info.value.kind == "invalid_shape"

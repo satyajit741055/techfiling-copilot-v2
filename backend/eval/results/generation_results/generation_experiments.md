@@ -28,6 +28,7 @@ flipped case is caused by the change; but with this few cases, read the flipped 
 | G3 | validator: skip "December 31" | | | | | | | bug fix (in all rows) |
 | G4 | prompt v2 (exact-match rule) | 0.767 | **0.562** | 0.072 | 0.072 | 0.773 | 0.867 | **accepted, default** |
 | G5 | prompt v3 (= v2 + locate-each-part rule) | 0.800 | 0.562 | 0.058 | 0.116 | 0.759 | 0.833 | rejected |
+| G6 | validator fixes (+ auto-cite tried) | 0.767 | 0.562 | 0.072 | 0.072 | 0.773 | 0.867 | fixes kept, auto-cite rejected |
 
 ## G1. Prompt v1 baseline
 - **Result:** see the table. 47/73 `no_gold` cases answered, mostly near-miss substitutions (q001
@@ -70,6 +71,24 @@ flipped case is caused by the change; but with this few cases, read the flipped 
 - **What happened:** rejected. More refusals on answerable cases, no fewer hallucinations. Prompt
   wording looks exhausted for this 7B model; the next levers are in code or the model.
 - **File:** `2026-12-22_1.3_isolated_prompt_v3`.
+
+## G6. Validator fixes from the pipeline failures (`--rescore`, no LLM)
+- **Hypothesis:** some pipeline failures (q020, q009, q070) are validator or policy problems, not the model.
+- **Change:** (a) numbers echoed from the question are not checked ("within the next 12 months");
+  (b) a number written out in full matches a scaled table (568,589,000 = 568,589 "in thousands");
+  (c) `calculation` is checked by code: plain arithmetic over operands in the cited sources is
+  computed here and backs an answer number with the same result (the model's result is ignored);
+  (d) tried: auto-cite an uncited context chunk that holds an ungrounded number.
+- **Result (v2, rescored):** with (d): hallucination 0.562 -> 0.603 (+3: q006, q029, q063), false refusal
+  (gd) 0.072 -> 0.058. With the answer absent the model takes near-miss figures from chunks it doesn't
+  cite; the citation mismatch was catching them. Without (d): 0 headline change on v2/v3; v1 q015
+  no_gold now answered (its old refusal came only from the question's "100 basis points").
+- **What happened:** (d) rejected. (a)-(c) kept: correct and tested, but (c) needs the model to write
+  calculations as arithmetic (today it writes words), so it has no effect on saved runs yet.
+- **Not done (scope):** "cells" table format for the context is implemented (`build_context(...,
+  table_format="cells")`) but not the default and not measured. Remaining failures are listed in
+  `../pipeline_results/pipeline_experiments.md` (P1) as known limitations.
+- **Files:** `_rescored_fixes` for v1, v2, v3.
 
 ## Open finding: label gaps inflate the hallucination rate
 Some `no_gold` answers are correct, from an unlabelled chunk that also states the answer (q030: the

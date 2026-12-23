@@ -223,3 +223,50 @@ def test_made_up_and_derived_numbers_are_ungrounded():
 def test_text_answer_without_numbers_only_needs_citations():
     result = verify(answer("Retail stores were temporarily closed.", ["S2"]), CONTEXT)
     assert result.numbers == [] and result.failures() == []
+
+
+def test_number_echoed_from_the_question_is_not_checked():
+    a = answer(
+        "$191,973 million, of which part is due within the next 12 months.", ["S1"]
+    )
+    assert verify(a, CONTEXT).ungrounded  # "12" is in no source
+    assert not verify(
+        a, CONTEXT, "How much is due within the next 12 months?"
+    ).ungrounded
+
+
+def test_number_written_out_in_full_matches_a_scaled_table():
+    (check,) = verify(answer("Sales were $191,973,000,000.", ["S1"]), CONTEXT).numbers
+    assert check.grounded and check.how == "rescaled"
+
+
+def calc_answer(calculation: str, text: str) -> LLMAnswer:
+    return LLMAnswer(
+        citations=["S1"], status="answered", calculation=calculation, answer=text
+    )
+
+
+@pytest.mark.parametrize(
+    ("calculation", "text", "grounded"),
+    [
+        ("191,973 - 137,781 = 54,192", "Growth was $54,192 million.", True),
+        ("191,973 - 137,781", "Growth was $54.2 billion.", True),
+        ("(191,973 - 68,425) / 68,425", "iPhone was 180.6% larger.", True),
+        ("191,973 - 137,781 = 64,192", "Growth was $64,192 million.", False),
+        ("191,973 - 99,999", "Growth was $91,974 million.", False),
+        ("191,973 - 154,000", "The gap was 37,973.", False),
+        ("Subtract last year from this year", "Growth was $54,192 million.", False),
+    ],
+    ids=[
+        "difference",
+        "difference_rescaled",
+        "growth_rate_percent",
+        "model_result_ignored",
+        "operand_not_in_context",
+        "operand_only_in_uncited_source",
+        "words_not_arithmetic",
+    ],
+)
+def test_calculation_backs_a_number_only_when_code_agrees(calculation, text, grounded):
+    v = verify(calc_answer(calculation, text), CONTEXT)
+    assert (not v.ungrounded) is grounded

@@ -68,7 +68,11 @@ class Decision:
 
 
 def decide(answer: LLMAnswer | None, verification: Verification | None) -> Decision:
-    """Policy: drop invalid citations and keep the answer; refuse if none is valid or a number is ungrounded."""
+    """Policy: drop invalid citations and keep the answer; refuse if none is valid or a number is ungrounded.
+
+    A number found only in an uncited chunk is still refused (no auto-cite): with the answer absent,
+    the model often takes a near-miss figure from a chunk it doesn't cite, and this catches it.
+    """
     if answer is None or verification is None:
         return Decision("invalid_output", [], [])
     if answer.status == "insufficient_context":
@@ -175,7 +179,7 @@ def finalize(
 ) -> GenerationResult:
     """Validate a parsed answer and apply the policy. Deterministic, so the eval can replay it on
     saved answers after a validator change, without calling the LLM."""
-    verification = verify(answer, context) if answer else None
+    verification = verify(answer, context, question) if answer else None
     decision = decide(answer, verification)
     common = {
         "question": question,

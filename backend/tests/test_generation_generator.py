@@ -130,13 +130,9 @@ def test_invalid_citation_is_dropped_and_answer_kept():
             reply("iPhone net sales were $195,000 million.", ["S1"]),
             "ungrounded number '$195,000 million'",
         ),
-        (
-            reply("iPhone net sales were $191,973 million.", ["S2"]),
-            "found in uncited S1",
-        ),
         (reply("iPhone net sales were $191,973 million.", ["S9"]), "no valid citation"),
     ],
-    ids=["made_up_number", "wrong_citation", "no_valid_citation"],
+    ids=["made_up_number", "no_valid_citation"],
 )
 def test_unverified_answers_are_refused(llm_reply, failure):
     result = generate("iPhone sales?", CHUNKS, llm=FakeLLM([llm_reply]))
@@ -268,3 +264,39 @@ def test_finalize_replays_generate_exactly(text):
         meta=result.meta,
     )
     assert replayed == result
+
+
+def test_number_only_in_an_uncited_chunk_is_refused_not_auto_cited():
+    result = generate(
+        "iPhone sales?",
+        CHUNKS,
+        llm=FakeLLM([reply("iPhone net sales were $191,973 million.", ["S2"])]),
+    )
+    assert isinstance(result, Refused) and result.reason == "unverified"
+    assert any("found in uncited S1" in f for f in result.failures)
+
+
+def test_computed_number_is_accepted_when_code_gets_the_same_result():
+    text = json.dumps(
+        {
+            "citations": ["S1"],
+            "status": "answered",
+            "calculation": "191,973 - 137,781 = 54,192",
+            "answer": "iPhone net sales grew by $54,192 million.",
+        }
+    )
+    result = generate("iPhone growth?", CHUNKS, llm=FakeLLM([text]))
+    assert isinstance(result, Answered)
+
+
+def test_wrong_arithmetic_is_refused():
+    text = json.dumps(
+        {
+            "citations": ["S1"],
+            "status": "answered",
+            "calculation": "191,973 - 137,781 = 64,192",
+            "answer": "iPhone net sales grew by $64,192 million.",
+        }
+    )
+    result = generate("iPhone growth?", CHUNKS, llm=FakeLLM([text]))
+    assert isinstance(result, Refused) and result.reason == "unverified"

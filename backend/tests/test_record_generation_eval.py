@@ -156,3 +156,14 @@ def test_case_ok_rewards_correct_answers_and_correct_refusals():
     assert not case_ok(case(True, False, None))  # false refusal
     assert case_ok(case(False, False, None))  # correct refusal
     assert not case_ok(case(False, True, None))  # hallucination
+
+
+def test_diagnose_attributes_pipeline_failures():
+    from record_generation_eval import diagnose
+
+    assert diagnose(isolated_ok=True, context_hit=True, pipeline_ok=True) == "works"
+    assert diagnose(True, False, False) == "retrieval failure"
+    assert diagnose(True, True, False) == "harder real context"
+    assert diagnose(False, True, False) == "generation failure"
+    assert diagnose(False, False, False) == "generation failure"
+    assert diagnose(False, True, True) == "pipeline only"

@@ -17,14 +17,18 @@ uv run python eval/scripts/record_generation_eval.py --prompt-version v2 --tag p
 uv run python eval/scripts/record_generation_eval.py --show eval/results/generation_results/jsonl/<file>.jsonl
 uv run python eval/scripts/record_generation_eval.py --compare <a>.jsonl <b>.jsonl   # headline + flipped cases
 uv run python eval/scripts/record_generation_eval.py --rescore <file>.jsonl          # after a validator change, no LLM
+uv run python eval/scripts/record_generation_eval.py --mode pipeline                  # live retrieval + generation (Qdrant + Ollama)
+uv run python eval/scripts/record_generation_eval.py --attribute eval/results/pipeline_results/jsonl/<pipeline>.jsonl eval/results/generation_results/jsonl/<isolated>.jsonl   # retrieval vs generation failures
 ```
 
 | File | What |
 |---|---|
 | `golden/generation_contexts.jsonl` | Frozen contexts (built once; `--rebuild-contexts`; refused if golden or context_k changed) |
 | `scripts/generation_metrics.py` | Pure scoring: per-case scores, `{value, n}` aggregates |
-| `scripts/record_generation_eval.py` | Runner: contexts, generate, score, write, `--show`, `--compare`, `--rescore` |
+| `scripts/record_generation_eval.py` | Runner: isolated and pipeline modes, `--show`, `--compare`, `--rescore`, `--attribute` |
 | `results/generation_results/jsonl/<date>_1.3_isolated[_tag].jsonl` | One `summary` line + one self-contained `case` line per (record, variant) |
+| `results/pipeline_results/jsonl/<date>_1.3_pipeline[_tag].jsonl` (+ `summary/`) | Pipeline run: one `case` line per record, `variant = "pipeline"`, with context scores |
+| `results/pipeline_results/pipeline_experiments.md` | Pipeline experiment log + how to read the attribution table |
 | `results/generation_results/jsonl/<...>_rescored.jsonl` | Same run re-scored with the current validator (`rescored` block names the code version) |
 | `results/generation_results/summary/<...>.summary.json` | `headline`, `overall`, `by_variant`, `by_category` |
 | `results/generation_results/summary/<...>.review.md` | 15 cases for the manual read |

@@ -3,7 +3,7 @@ from datetime import date
 
 from fakes import FakeLLM
 
-from generation_metrics import score_case, summarize
+from generation_metrics import context_scores, score_case, summarize
 from golden import GoldenRecord
 from techfiling.generation.generator import generate
 from techfiling.retrieval.models import RetrievedChunk
@@ -168,3 +168,39 @@ def test_summarize_reports_value_and_n_per_metric():
     assert summary["citation_validity"] == {"value": 1.0, "n": 3}
     assert summary["outcomes"] == {"answered": 3}
     assert summary["llm_calls"] == 3
+
+
+def test_context_scores_on_the_chunks_the_llm_saw():
+    # Rank 1 unlabelled, rank 2 the answer, rank 3 the support: hit, MRR 1/2, all facts found.
+    scores = context_scores(
+        RECORD, [OTHER, GOLD, SUPPORT], k=5, retrieval_latency_ms=12.0
+    )
+    assert scores["context_hit"] is True
+    assert scores["context_rr"] == 0.5
+    assert scores["context_recall"] == 1.0
+    assert abs(scores["context_precision"] - 2 / 3) < 1e-9
+    miss = context_scores(RECORD, [OTHER, SUPPORT], k=5, retrieval_latency_ms=9.0)
+    assert (miss["context_hit"], miss["context_recall"]) == (False, 0.5)
+
+
+def test_context_scores_for_a_negative_are_latency_only():
+    negative = RECORD.model_copy(
+        update={"scope_type": "negative", "relevant": [], "expected_values": []}
+    )
+    assert context_scores(negative, [OTHER], k=5, retrieval_latency_ms=7.0) == {
+        "retrieval_latency_ms": 7.0
+    }
+
+
+def test_summarize_reports_context_metrics_and_total_latency():
+    result = run([GOLD], reply("iPhone net sales were $191,973 million.", ["S1"]))
+    score = score_case(RECORD, result, should_answer=True)
+    score = score.model_copy(
+        update=context_scores(RECORD, result.context, 5, retrieval_latency_ms=100.0)
+    )
+    summary = summarize([score])
+    assert summary["context_hit_rate"] == {"value": 1.0, "n": 1}
+    assert summary["retrieval_latency_ms_p50"] == 100.0
+    assert summary["total_latency_ms_p50"] == round(100.0 + score.llm_latency_ms, 1)
+    isolated = summarize([score_case(RECORD, result, should_answer=True)])
+    assert isolated["context_hit_rate"] == {"value": None, "n": 0}

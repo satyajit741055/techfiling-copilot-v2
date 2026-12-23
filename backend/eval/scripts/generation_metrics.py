@@ -12,6 +12,9 @@ One case = one golden record + the chunks the LLM was given + its ``GenerationRe
 - **Citations:** gold facts are the record's grade-3/2 items; a chunk carries a fact when it shares an
   element order with it (as in retrieval). Recall = gold facts cited / gold facts in the context (any
   copy counts once). Precision = cited chunks carrying any labelled item (all grades) / cited chunks.
+- **Context (pipeline only):** retrieval metrics at ``k = context_k`` on exactly the chunks the LLM saw
+  (hit = a grade-3 chunk is there; recall = labelled facts there / labelled facts). ``None`` in the
+  isolated eval, where we chose the context.
 - Every aggregate is ``{"value", "n"}``: the n is the number of cases the metric applies to.
 
 Usage: ``from generation_metrics import score_case, summarize``.
@@ -26,7 +29,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from golden import GoldenRecord, RelevantItem, expected_mention, same_value
-from retrieval_metrics import Ranked, matching_items
+from retrieval_metrics import Ranked, matching_items, score_list
 from techfiling.generation.models import Answered, GenerationResult, Refused
 from techfiling.generation.validation import find_numbers
 
@@ -56,6 +59,12 @@ class CaseScore(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     llm_latency_ms: float
+    # Pipeline only (None in the isolated eval and for negatives).
+    context_hit: bool | None = None
+    context_recall: float | None = None
+    context_precision: float | None = None
+    context_rr: float | None = None
+    retrieval_latency_ms: float | None = None
 
 
 def gold_facts(record: GoldenRecord) -> list[RelevantItem]:
@@ -149,6 +158,22 @@ def score_case(
     )
 
 
+def context_scores(
+    record: GoldenRecord, chunks: Sequence[Ranked], k: int, retrieval_latency_ms: float
+) -> dict:
+    """Pipeline fields of ``CaseScore`` for the chunks the LLM saw (no labels: latency only)."""
+    if record.is_negative:
+        return {"retrieval_latency_ms": retrieval_latency_ms}
+    s = score_list(record.relevant, chunks, k)
+    return {
+        "context_hit": s.hit,
+        "context_recall": s.recall,
+        "context_precision": s.precision,
+        "context_rr": s.reciprocal_rank,
+        "retrieval_latency_ms": retrieval_latency_ms,
+    }
+
+
 def _metric(values: Iterable[float | bool | None]) -> dict[str, float | int | None]:
     """Mean over the cases the metric applies to (``None`` is skipped), with its n."""
     kept = [float(v) for v in values if v is not None]
@@ -170,6 +195,14 @@ def summarize(cases: Sequence[CaseScore]) -> dict:
     cited = sum(c.cited_aliases for c in cases)
     invalid = sum(c.invalid_aliases for c in cases)
     latencies = [c.llm_latency_ms for c in cases if c.llm_calls]
+    retrieval = [
+        c.retrieval_latency_ms for c in cases if c.retrieval_latency_ms is not None
+    ]
+    total = [
+        c.retrieval_latency_ms + c.llm_latency_ms
+        for c in cases
+        if c.retrieval_latency_ms is not None
+    ]
     return {
         "cases": len(cases),
         "outcomes": dict(
@@ -193,4 +226,12 @@ def summarize(cases: Sequence[CaseScore]) -> dict:
         "completion_tokens": sum(c.completion_tokens for c in cases),
         "llm_latency_ms_p50": percentile(latencies, 50),
         "llm_latency_ms_p95": percentile(latencies, 95),
+        "context_hit_rate": _metric(c.context_hit for c in cases),
+        "context_recall": _metric(c.context_recall for c in cases),
+        "context_precision": _metric(c.context_precision for c in cases),
+        "context_mrr": _metric(c.context_rr for c in cases),
+        "retrieval_latency_ms_p50": percentile(retrieval, 50),
+        "retrieval_latency_ms_p95": percentile(retrieval, 95),
+        "total_latency_ms_p50": percentile(total, 50),
+        "total_latency_ms_p95": percentile(total, 95),
     }

@@ -130,3 +130,29 @@ around hybrid ranks 21-30).
 **Caveats:** p50 about 1 s on a laptop GPU; CPU (Phase 4) not measured yet. Revisit once 1.3
 fixes how many chunks the LLM gets (k=10 would favour 50 candidates). Full log:
 `results/retrieval_results/retrieval_experiments.md`.
+
+## LLM judge (DeepEval, step 1.3 eval 4)
+
+`scripts/judge_eval.py` judges the **answered** cases of a saved results file (isolated or pipeline). It
+never regenerates answers, so it scores exactly what code scored. Metrics: faithfulness, answer
+relevancy, correctness (GEval vs `expected_answer`), optionally contextual relevancy. The summary adds
+end-to-end correct rate (code for numeric questions, judge for narrative ones) and judge-vs-code
+agreement on numeric questions.
+
+DeepEval runs in its **own environment** from the script's inline metadata (PEP 723), not the project's:
+its `click<8.4` pin would downgrade transformers / huggingface-hub used by the retriever.
+
+```powershell
+# from backend/; OPENAI_API_KEY in the environment or the repo .env
+uv run --system-certs eval/scripts/judge_eval.py eval/results/pipeline_results/jsonl/<run>.jsonl --limit 5   # smoke + cost check
+uv run --system-certs eval/scripts/judge_eval.py eval/results/pipeline_results/jsonl/<run>.jsonl            # all answered cases
+uv run --system-certs eval/scripts/judge_eval.py eval/results/generation_results/jsonl/<run>.jsonl --variants gold_distractors
+# a model DeepEval doesn't price: --judge-model <name> --cost-in <usd/token> --cost-out <usd/token>
+# plumbing test without OpenAI (proves nothing about quality):
+uv run --system-certs eval/scripts/judge_eval.py <run>.jsonl --judge-provider ollama --judge-model qwen2.5-7b-instruct:latest --limit 2
+```
+
+Writes `<run>.judged[_tag].jsonl` next to the results file and `summary/<run>.judged[_tag].summary.json`
+(judge model, DeepEval version, GEval steps, cost). Compare judge results only with the same judge model.
+Read about 10 verdicts by hand before trusting the averages.
+

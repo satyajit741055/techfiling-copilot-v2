@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from techfiling.generation.context import build_context, source_path
+from techfiling.generation.context import build_context, source_path, table_as_cells
 from techfiling.retrieval.models import RetrievedChunk
 
 
@@ -84,3 +84,25 @@ def test_source_path_drops_filing_prefix_and_part(breadcrumb, expected):
 def test_empty_chunks_raise():
     with pytest.raises(ValueError, match="at least one chunk"):
         build_context([])
+
+
+def test_table_as_cells_labels_every_value_and_keeps_other_lines():
+    text = (
+        "Lease maturities (in millions):\n\n"
+        "| Line item | Operating Leases | Finance Leases |\n|---|---|---|\n"
+        "| 2025 | 1,066 | 122 |\n| Total minimum lease payments | 6,679 | |"
+    )
+    assert table_as_cells(text).splitlines() == [
+        "Lease maturities (in millions):",
+        "",
+        "- 2025: Operating Leases: 1,066; Finance Leases: 122",
+        "- Total minimum lease payments: Operating Leases: 6,679",
+    ]
+
+
+def test_cells_format_changes_only_the_rendering():
+    table = "| Line item | 2021 |\n|---|---|\n| iPhone | 191,973 |"
+    markdown = build_context([chunk(1, text=table)])
+    cells = build_context([chunk(1, text=table)], table_format="cells")
+    assert table in markdown.text and "- iPhone: 2021: 191,973" in cells.text
+    assert cells.sources["S1"].text == table  # the validator still sees the stored text

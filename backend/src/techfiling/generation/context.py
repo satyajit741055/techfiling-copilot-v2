@@ -5,10 +5,16 @@ only what the model needs: the filing once in a header, and per source its alias
 and text. Everything else (chunk_id, element_orders, ...) is looked up from ``Context.sources``
 after the answer comes back. If the chunks come from several filings, the filing moves into each
 source instead of the header.
+
+Table format: ``markdown`` shows tables as stored; ``cells`` rewrites every table row as
+``- <row label>: <column>: <value>; ...``, so each value carries its row and column labels (small
+models misread rows and columns of wide markdown tables). Only the rendering changes: the validator
+still checks numbers against the stored chunk text.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from techfiling.retrieval.models import RetrievedChunk
 
@@ -37,7 +43,35 @@ def source_path(chunk: RetrievedChunk) -> str:
     return " > ".join(parts)
 
 
-def build_context(chunks: Sequence[RetrievedChunk]) -> Context:
+TableFormat = Literal["markdown", "cells"]
+
+
+def table_as_cells(text: str) -> str:
+    """Rewrite markdown tables in ``text`` as one line per row with labelled values; other lines stay."""
+    out: list[str] = []
+    header: list[str] | None = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not (
+            len(stripped) > 1 and stripped.startswith("|") and stripped.endswith("|")
+        ):
+            header = None
+            out.append(line)
+            continue
+        cells = [c.strip() for c in stripped[1:-1].split("|")]
+        if header is None:
+            header = cells
+            continue
+        if all(set(c) <= set("-: ") for c in cells):
+            continue  # the |---| separator
+        pairs = [f"{h}: {v}" for h, v in zip(header[1:], cells[1:], strict=False) if v]
+        out.append(f"- {cells[0]}: " + "; ".join(pairs) if pairs else f"- {cells[0]}")
+    return "\n".join(out)
+
+
+def build_context(
+    chunks: Sequence[RetrievedChunk], table_format: TableFormat = "markdown"
+) -> Context:
     """Render ``chunks`` as tagged sources ``S1``..``Sk``.
 
     Raises:
@@ -53,6 +87,7 @@ def build_context(chunks: Sequence[RetrievedChunk]) -> Context:
         lines = [f'<source id="{alias}">']
         if not single_filing:
             lines.append(f"Filing: {filing_label(chunk)}")
-        lines += [f"Section: {source_path(chunk)}", chunk.text, "</source>"]
+        text = table_as_cells(chunk.text) if table_format == "cells" else chunk.text
+        lines += [f"Section: {source_path(chunk)}", text, "</source>"]
         blocks.append("\n".join(lines))
     return Context(text="\n\n".join(blocks), sources=sources)
